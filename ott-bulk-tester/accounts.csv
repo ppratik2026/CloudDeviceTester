@@ -1,0 +1,6 @@
+email,password,otp,movie_url
+user1@test.com,Pass@123,123456,
+user2@test.com,Pass@123,123456,
+user3@test.com,Pass@123,123456,http://localhost:3000/movie/2
+user4@test.com,Pass@123,123456,
+user5@test.com,Pass@123,123456,http://localhost:3000/movie/2

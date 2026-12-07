@@ -1,0 +1,76 @@
+{
+  "_comment": "OTT Bulk Tester v1.0 config. Selectors are CSS selectors from YOUR website. Keys starting with _ are notes only.",
+
+  "dashboardPort": 8080,
+  "_dashboardHost_note": "127.0.0.1 = only this computer can open the dashboard. On a cloud server keep it and use an SSH tunnel.",
+  "dashboardHost": "127.0.0.1",
+
+  "accountsFile": "accounts.csv",
+
+  "_movies_note": "Used when an account row has no movie_url. One URL = everyone watches the same movie. Several URLs = assigned round-robin.",
+  "movies": [
+    "http://localhost:3000/movie/1"
+  ],
+
+  "run": {
+    "_sessions_note": "0 = use every account in accounts.csv. Otherwise only the first N.",
+    "sessions": 0,
+    "launchIntervalMs": 3000,
+    "sessionsPerBrowser": 10,
+    "maxWatchMinutes": 0,
+    "_maxWatchMinutes_note": "0 = watch the full movie until it ends."
+  },
+
+  "browser": {
+    "_channel_note": "chrome = real Google Chrome (needed for Widevine DRM). chromium = bundled Chromium (no DRM, demo only). msedge also works on Windows.",
+    "channel": "chrome",
+    "_headless_note": "Keep false for DRM. On a Linux server without a screen use: xvfb-run -a npm start",
+    "headless": false,
+    "windowWidth": 640,
+    "windowHeight": 360,
+    "muted": true,
+    "_drmCheck_note": "true = at start, check that the browser has Widevine and warn on the dashboard if not.",
+    "drmCheck": true,
+    "blockImages": false
+  },
+
+  "login": {
+    "url": "http://localhost:3000/login",
+    "emailSelector": "#email",
+    "passwordSelector": "#password",
+    "submitSelector": "#login-btn",
+
+    "otp": {
+      "enabled": true,
+      "_mode_note": "fixed = OTP from the otp column of accounts.csv | manual = type it in the dashboard | api = fetch it from your test/staging endpoint",
+      "mode": "fixed",
+      "_inputSelector_note": "If the OTP has separate boxes per digit, a selector matching all boxes works: one digit is typed per box.",
+      "inputSelector": "#otp",
+      "submitSelector": "#otp-btn",
+      "apiUrl": "http://localhost:3000/test-api/otp?email={email}",
+      "_apiJsonField_note": "Field name in the JSON reply holding the OTP. Leave empty if the endpoint returns plain text.",
+      "apiJsonField": "otp",
+      "apiHeaders": {},
+      "waitBeforeFetchMs": 2000,
+      "manualTimeoutSec": 300
+    },
+
+    "_success_note": "Login is considered OK when this selector appears OR the URL contains successUrlContains. Fill at least one.",
+    "successSelector": "#profile-menu",
+    "successUrlContains": "",
+    "timeoutSec": 60
+  },
+
+  "player": {
+    "videoSelector": "video",
+    "_preActions_note": "Steps after opening the movie page, in order. action: click | fill | wait | press. optional:true = ignore if not found.",
+    "preActions": [
+      { "action": "click", "selector": "#play-btn", "optional": true },
+      { "action": "wait", "ms": 1000 }
+    ],
+    "checkIntervalSec": 10,
+    "stallThresholdSec": 40,
+    "maxRecoveries": 5,
+    "screenshotOnError": true
+  }
+}

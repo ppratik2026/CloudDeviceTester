@@ -1,6 +1,45 @@
-# OTT Bulk Tester (v1.0)
+# OTT Bulk Tester (v1.1)
 
-Ek saath bahut saare (jaise 100) browser sessions mein aapki OTT website par movie chalane wala load-testing tool.
+Aapki OTT website ko test karne ka tool. Isme **2 modes** hain:
+
+- **🖐 Manual Mode (v1.1 mein naya):** dashboard mein link daalkar **➕** dabayein. Har click par ek nayi alag window khulti hai. Login, OTP aur movie, sab aap khud karte hain. Tool sirf dhyan rakhta hai ki Play dabane ke baad movie kabhi hold na ho, aur movie khatam hote hi window band ho jaaye.
+- **⚙ Auto Mode (bulk):** tool khud 100 tak sessions mein login karke movie chalata hai (neeche details).
+
+## 🖐 Manual Mode: kaise use karein
+
+1. Tool chalayein: `scripts\start-windows.bat` (ya `npm start`), phir **http://localhost:8080** kholein. Dashboard **🖐 Manual Mode** tab par hi khulta hai.
+2. Upar ke box mein apni website ka link daalein (jaise `https://yoursite.com/login`).
+3. **➕** dabayein. Ek nayi Chrome window khulegi.
+   - Har ➕ ek **alag window** hai, jiski apni alag cookies aur alag login hain.
+   - Jitne users chahiye, utni baar ➕ dabayein.
+4. Us window mein **khud** email, password aur OTP daalein. Website normally use karein: menu, search, profile, sab kuch check karein.
+5. Movie kholkar **ek baar Play** dabayein. Uske baad:
+   - Movie **kabhi hold nahi hogi**. Window peeche chali jaaye ya koi aur window upar aa jaaye, movie chalti rahegi. Pause ho jaaye to tool khud Play dabata hai.
+   - Movie **khatam hote hi window apne aap band** ho jaayegi.
+6. Dashboard par har window ki ek row dikhegi. Usmein:
+   - **Label:** yaad rakhne ke liye wahan email ya note likh sakte hain.
+   - Abhi khula page aur status (open, playing, buffering, finished, closed).
+   - Movie progress, kitni baar auto-resume hua, buffering, quality, DRM 🔒.
+   - **Errors:** website ki gadbad, jaise JavaScript errors, 404/500 pages, failed requests aur player errors. Number par click karke poori list dekhein.
+   - **Show** se wo window saamne aa jaati hai, **Close** se band hoti hai.
+7. **⬇ Manual report CSV** se poori report download karein. Ye `results/manual-<date-time>/` mein bhi save hoti hai.
+
+Manual Mode ki settings `config.json` ke `manual` section mein hain:
+
+| Setting | Default | Matlab |
+|---|---|---|
+| `defaultUrl` | – | Link box mein pehle se bhara link |
+| `autoResume` | true | Play dabane ke baad movie kabhi pause na rahe |
+| `closeOnEnd` | true | Movie khatam hone par window band ho |
+| `minDurationToCloseSec` | 50 | Sirf itne second se lambi video khatam hone par window band ho. Agar home page par trailers khud chalte hain to `300` kar dein, taaki trailer khatam hone par window band na ho. |
+| `muteAudio` | true | Sab windows ki awaaz band. Awaaz sunni ho to `false` karein. |
+| `windowWidth` / `windowHeight` | 1000 / 650 | Window ka size |
+
+> Manual Mode ke liye screen chahiye, kyunki windows aapko dikhni chahiye. Isliye ise apne Windows PC par chalayein.
+
+---
+
+# ⚙ Auto Mode (bulk)
 
 - Har session ka **alag login** hota hai (alag cookies, alag account).
 - Har session **Email + Password + OTP** se login karta hai.
@@ -193,6 +232,7 @@ ott-bulk-tester/
   src/server.js      dashboard server
   src/runner.js      launches and stops all sessions, report
   src/session.js     one tab: login → OTP → movie → keep playing → recover
+  src/manual.js      Manual Mode: + windows, keep playing, close at end, error capture
   src/otp.js         fixed / api / manual OTP
   src/sysmon.js      CPU / RAM monitor
   public/index.html  dashboard
@@ -203,4 +243,10 @@ ott-bulk-tester/
 
 ## Version history
 
+- **v1.1**: Manual Mode jodha gaya:
+  - link box + ➕ button, har click par nayi alag window
+  - login/OTP user khud karta hai
+  - Play ke baad movie kabhi hold nahi hoti, khatam hone par window khud band hoti hai
+  - website errors pakadna, label, Show/Close buttons, manual report
+  - Auto Mode bilkul pehle jaisa hai.
 - **v1.0**: pehla version. Bulk sessions, alag login, OTP (fixed/api/manual), background-play, auto-resume/recovery, DRM check, dashboard, CSV report.

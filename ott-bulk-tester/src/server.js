@@ -5,9 +5,11 @@ const express = require('express');
 const { ROOT, loadConfig, loadAccounts } = require('./config');
 const { Runner } = require('./runner');
 const { submitManualOtp } = require('./otp');
+const { ManualRunner } = require('./manual');
 
 const VERSION = require('../package.json').version;
 const runner = new Runner();
+const manual = new ManualRunner(m => runner.log(m));
 const app = express();
 app.use(express.json());
 app.use(express.static(path.join(ROOT, 'public')));
@@ -51,11 +53,33 @@ app.get('/api/report', (req, res) => {
   res.download(file, `ott-report-${path.basename(runner.runDir)}.csv`);
 });
 
+// ---- Manual Mode (v1.1) ----
+const manualAction = fn => async (req, res) => {
+  try { res.json({ ok: true, result: await fn(req.body || {}) }); }
+  catch (e) { res.status(400).json({ ok: false, error: String(e.message || e).split('\n')[0] }); }
+};
+app.post('/api/manual/add', manualAction(async b => { const w = await manual.addWindow(b.url); return { id: w.id }; }));
+app.post('/api/manual/focus', manualAction(b => manual.focus(Number(b.id))));
+app.post('/api/manual/close', manualAction(b => manual.close(Number(b.id))));
+app.post('/api/manual/label', manualAction(b => manual.setLabel(Number(b.id), b.label)));
+app.post('/api/manual/close-all', manualAction(() => manual.closeAll()));
+app.post('/api/manual/clear', manualAction(() => manual.clearList()));
+app.get('/api/manual/report', (req, res) => {
+  manual.writeReport();
+  const file = manual.reportDir && path.join(manual.reportDir, 'manual-report.csv');
+  if (!file || !fs.existsSync(file)) return res.status(404).send('No manual windows opened yet');
+  res.download(file, `ott-manual-report-${path.basename(manual.reportDir)}.csv`);
+});
+
 // Live updates via Server-Sent Events, once per second.
 app.get('/api/stream', (req, res) => {
   res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
   res.flushHeaders();
-  const send = () => res.write(`data: ${JSON.stringify(runner.snapshot())}\n\n`);
+  const send = () => {
+    const snap = runner.snapshot();
+    snap.system.browsers += manual.browsers.filter(Boolean).length;
+    res.write(`data: ${JSON.stringify({ ...snap, manual: manual.snapshot() })}\n\n`);
+  };
   send();
   const t = setInterval(send, 1000);
   req.on('close', () => clearInterval(t));
@@ -69,6 +93,6 @@ app.listen(port, host, () => {
   console.log(`OTT Bulk Tester v${VERSION} dashboard: http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
 });
 
-const shutdown = async () => { await runner.stop(); process.exit(0); };
+const shutdown = async () => { await Promise.allSettled([runner.stop(), manual.closeAll()]); process.exit(0); };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

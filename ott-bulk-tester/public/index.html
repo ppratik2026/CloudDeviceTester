@@ -56,21 +56,71 @@
   .otp button { background: #a855f7; color: #fff; border: 0; border-radius: 5px; padding: 4px 8px; cursor: pointer; }
   pre#logs { margin: 0; max-height: 240px; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; color: #b9c0d0; white-space: pre-wrap; }
   a { color: var(--blue); }
+  .tabs { display: flex; gap: 4px; padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .tabs button { background: none; border: 0; border-bottom: 3px solid transparent; color: var(--muted); padding: 11px 16px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--blue); }
+  body.mode-manual .auto-only, body.mode-auto .manual-only { display: none !important; }
+  .addbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .addbar input.url { flex: 1; min-width: 280px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; font-size: 14px; }
+  .plus { background: var(--blue); width: 52px; height: 44px; font-size: 26px; line-height: 1; padding: 0; }
+  .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  .mini { background: transparent; border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 4px 9px; cursor: pointer; font-size: 12px; }
+  .mini.danger { border-color: #6b2a2d; color: #ff9da0; }
+  input.label { width: 170px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; }
+  td.page { max-width: 300px; overflow: hidden; text-overflow: ellipsis; }
+  td.page small { color: var(--muted); display: block; overflow: hidden; text-overflow: ellipsis; }
+  .errbtn { background: none; border: 0; color: var(--red); cursor: pointer; font-weight: 700; padding: 0; }
+  .errbtn.zero { color: var(--muted); cursor: default; font-weight: 400; }
+  tr.errrow td { background: #1b1416; white-space: normal; font: 12px/1.5 ui-monospace, Consolas, monospace; color: #e9b5b7; }
+  .s-open { background: var(--grey); } .s-browsing { background: #3b4558; } .s-closed { background: #3b4558; }
 </style>
 </head>
 <body>
 <header>
   <h1>OTT Bulk Tester</h1><span class="ver" id="ver"></span>
   <span class="spacer"></span>
+  <span class="auto-only" style="display:flex;gap:16px;align-items:center">
   <label class="inline">Sessions <input id="nSessions" type="number" min="1" placeholder="all"></label>
   <button class="btn start" id="startBtn">▶ Start</button>
   <button class="btn stop" id="stopBtn" disabled>■ Stop</button>
   <a class="ghost" id="reportBtn" href="/api/report">⬇ Report CSV</a>
+  </span>
 </header>
+<nav class="tabs">
+  <button id="tabManual" data-mode="manual">🖐 Manual Mode</button>
+  <button id="tabAuto" data-mode="auto">⚙ Auto Mode (bulk)</button>
+</nav>
 <main>
   <div class="banner" id="banner"></div>
 
-  <div class="tiles" id="tiles"></div>
+  <div class="card manual-only">
+    <h2>Manual Mode: open a window, log in and use the site yourself</h2>
+    <div class="addbar">
+      <input class="url" id="mUrl" placeholder="https://your-ott-site.com/login">
+      <button class="btn plus" id="mAdd" title="Open one more window">+</button>
+      <button class="ghost" id="mCloseAll">Close all windows</button>
+      <a class="ghost" href="/api/manual/report">⬇ Manual report CSV</a>
+      <button class="ghost" id="mClear">Clear list</button>
+    </div>
+    <p class="hint" id="mHint">Every <b>+</b> opens a new separate window (its own login and cookies). Log in, enter the OTP and press Play yourself. After that the video never stays paused, and the window closes by itself when the movie ends.</p>
+  </div>
+
+  <div class="tiles manual-only" id="mTiles"></div>
+
+  <div class="card manual-only">
+    <h2>Manual windows</h2>
+    <div class="tablewrap">
+      <table>
+        <thead><tr>
+          <th>#</th><th>Label (email / note)</th><th>Page</th><th>Status</th><th>Progress</th>
+          <th class="num">Auto-resumes</th><th class="num">Buffers</th><th>Quality</th><th class="num">MB</th><th>Errors</th><th></th>
+        </tr></thead>
+        <tbody id="mRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="tiles auto-only" id="tiles"></div>
 
   <div class="grid">
     <div class="card">
@@ -85,7 +135,7 @@
         <dt>Machine</dt><dd id="machine">–</dd>
       </dl>
     </div>
-    <div class="card">
+    <div class="card auto-only">
       <h2>Test setup in use</h2>
       <dl>
         <dt>Browser</dt><dd id="cBrowser">–</dd>
@@ -101,7 +151,7 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card auto-only">
     <div class="toolbar">
       <h2 style="margin:0;flex:1">Sessions (one row = one tab = one login)</h2>
       <select id="filter">
@@ -252,9 +302,77 @@ function renderRows(list) {
   for (const [id, tr] of rowEls) if (!seen.has(id)) { tr.remove(); rowEls.delete(id); }
 }
 
+// ---------- Mode tabs ----------
+function setMode(m) {
+  document.body.classList.toggle('mode-manual', m === 'manual');
+  document.body.classList.toggle('mode-auto', m === 'auto');
+  $('tabManual').classList.toggle('on', m === 'manual');
+  $('tabAuto').classList.toggle('on', m === 'auto');
+  localStorage.setItem('ottMode', m);
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+setMode(localStorage.getItem('ottMode') || 'manual');
+
+// ---------- Manual Mode ----------
+const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json());
+let mUrlFilled = false;
+$('mUrl').value = localStorage.getItem('ottManualUrl') || '';
+$('mAdd').onclick = async () => {
+  const url = $('mUrl').value.trim();
+  localStorage.setItem('ottManualUrl', url);
+  $('mAdd').disabled = true;
+  const r = await post('/api/manual/add', { url });
+  $('mAdd').disabled = false;
+  if (!r.ok) showBanner(r.error); else showBanner('');
+};
+$('mUrl').addEventListener('keydown', e => { if (e.key === 'Enter') $('mAdd').click(); });
+$('mCloseAll').onclick = async () => { if (confirm('Close every manual window?')) await post('/api/manual/close-all'); };
+$('mClear').onclick = async () => { const r = await post('/api/manual/clear'); if (!r.result) alert('Close all windows first, then clear the list.'); else { mRowEls.forEach(x => { x.tr.remove(); x.er.remove(); }); mRowEls.clear(); } };
+window.mFocus = id => post('/api/manual/focus', { id });
+window.mClose = id => post('/api/manual/close', { id });
+window.mLabel = (id, el) => post('/api/manual/label', { id, label: el.value });
+window.mErr = id => { const x = mRowEls.get(id); if (x) { x.open = !x.open; x.er.style.display = x.open ? '' : 'none'; } };
+
+const mRowEls = new Map();
+function renderManual(m) {
+  if (!m) return;
+  if (!mUrlFilled && !$('mUrl').value && m.defaultUrl) $('mUrl').value = m.defaultUrl;
+  mUrlFilled = true;
+  const t = m.totals;
+  $('mTiles').innerHTML = tile('', t.open, 'Open windows') + tile('g', t.playing, 'Playing') + tile('a', t.buffering, 'Buffering / paused') +
+    tile('bl', t.finished, 'Finished (auto-closed)') + tile('', t.closed, 'Closed') + tile('r', t.errors, 'Errors seen');
+  const tbody = $('mRows');
+  for (const w of m.windows) {
+    let x = mRowEls.get(w.id);
+    if (!x) {
+      const tr = document.createElement('tr'), er = document.createElement('tr');
+      er.className = 'errrow'; er.style.display = 'none'; er.innerHTML = '<td colspan="11"></td>';
+      tr.innerHTML = `<td>${w.id}</td><td><input class="label" placeholder="email / note" onchange="mLabel(${w.id}, this)"></td><td class="page"></td><td></td><td></td><td class="num"></td><td class="num"></td><td></td><td class="num"></td><td></td><td></td>`;
+      tbody.appendChild(tr); tbody.appendChild(er);
+      x = { tr, er, open: false }; mRowEls.set(w.id, x);
+    }
+    const c = x.tr.children;
+    const lbl = c[1].firstElementChild;
+    if (document.activeElement !== lbl && lbl.value !== w.label) lbl.value = w.label;
+    c[2].innerHTML = `${esc(w.title || '–')}<small>${esc(w.url)}</small>`;
+    c[3].innerHTML = `<span class="pill s-${w.status}">${w.status}</span>${w.message ? `<div style="color:var(--muted);font-size:12px">${esc(w.message)}</div>` : ''}`;
+    const pct = w.duration ? Math.min(100, (w.currentTime / w.duration) * 100) : 0;
+    c[4].innerHTML = w.duration || w.currentTime ? `<span class="prog"><i style="width:${pct}%"></i></span>${fmt(w.currentTime)}${w.duration ? ' / ' + fmt(w.duration) : ''}` : '–';
+    c[5].textContent = w.autoResumes; c[6].textContent = w.bufferEvents;
+    c[7].innerHTML = `${esc(w.resolution || '–')}${w.drm ? ' 🔒' : ''}${w.drmSupport ? `<div style="color:var(--muted);font-size:11px">${esc(w.drmSupport)}</div>` : ''}`;
+    c[8].textContent = (w.bytes / 1048576).toFixed(0);
+    c[9].innerHTML = w.errorCount ? `<button class="errbtn" onclick="mErr(${w.id})">${w.errorCount} ▾</button>` : '<span class="errbtn zero">0</span>';
+    const live = !['finished', 'closed'].includes(w.status);
+    c[10].innerHTML = live ? `<button class="mini" onclick="mFocus(${w.id})">Show</button> <button class="mini danger" onclick="mClose(${w.id})">Close</button>` : '';
+    x.er.firstElementChild.innerHTML = w.errors.length
+      ? w.errors.slice().reverse().map(e => `${new Date(e.at).toLocaleTimeString()} [${esc(e.type)}] ${esc(e.text)}`).join('<br>')
+      : 'No errors';
+  }
+}
+
 function connect() {
   const es = new EventSource('/api/stream');
-  es.onmessage = e => render(JSON.parse(e.data));
+  es.onmessage = e => { const d = JSON.parse(e.data); render(d); renderManual(d.manual); };
   es.onerror = () => { es.close(); setTimeout(connect, 2000); };
 }
 connect();

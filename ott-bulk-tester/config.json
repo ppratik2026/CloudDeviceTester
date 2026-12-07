@@ -1,5 +1,5 @@
 {
-  "_comment": "OTT Bulk Tester v1.0 config. Selectors are CSS selectors from YOUR website. Keys starting with _ are notes only.",
+  "_comment": "OTT Bulk Tester v1.1 config. Selectors are CSS selectors from YOUR website. Keys starting with _ are notes only.",
 
   "dashboardPort": 8080,
   "_dashboardHost_note": "127.0.0.1 = only this computer can open the dashboard. On a cloud server keep it and use an SSH tunnel.",
@@ -59,6 +59,22 @@
     "successSelector": "#profile-menu",
     "successUrlContains": "",
     "timeoutSec": 60
+  },
+
+  "manual": {
+    "_note": "Manual Mode (v1.1): you open windows with the + button and log in yourself.",
+    "defaultUrl": "http://localhost:3000/login",
+    "_autoResume_note": "true = once you press Play, the video is never left paused (it is played again).",
+    "autoResume": true,
+    "_closeOnEnd_note": "true = the window closes by itself when the movie ends.",
+    "closeOnEnd": true,
+    "_minDurationToCloseSec_note": "Only videos at least this long close the window when they end (so short trailers do not). Use 300 if your site autoplays trailers.",
+    "minDurationToCloseSec": 50,
+    "muteAudio": true,
+    "windowWidth": 1000,
+    "windowHeight": 650,
+    "windowsPerBrowser": 10,
+    "checkIntervalSec": 2
   },
 
   "player": {

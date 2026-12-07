@@ -409,4 +409,4 @@ function fmt(sec) {
   return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-module.exports = { Session, fmt };
+module.exports = { Session, fmt, KEEP_VISIBLE_SCRIPT };

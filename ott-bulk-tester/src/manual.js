@@ -8,6 +8,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 const { ROOT, loadConfig } = require('./config');
 const { KEEP_VISIBLE_SCRIPT, fmt } = require('./session');
+const { waf } = require('./waf');
 
 const ARGS = [
   '--autoplay-policy=no-user-gesture-required',
@@ -126,6 +127,7 @@ class ManualRunner {
       currentTime: 0, duration: 0, resolution: '', drm: false,
       bufferEvents: 0, autoResumes: 0, everPlayed: false,
       bytes: 0, errors: [], errorCount: 0, drmSupport: '',
+      wafHits: 0, wafLast: '', wafLastAt: null,
     };
     this.windows.push(w);
     const browser = await this.getBrowser(id - 1, s);
@@ -170,6 +172,7 @@ class ManualRunner {
   }
 
   attachListeners(w, page, context) {
+    waf.attach(context, w, `manual #${w.id}${w.label ? ' ' + w.label : ''}`);
     page.on('pageerror', e => this.addError(w, 'js', String(e.message || e).split('\n')[0]));
     page.on('console', m => { if (m.type() === 'error') this.addError(w, 'console', m.text()); });
     page.on('response', r => {
@@ -238,8 +241,8 @@ class ManualRunner {
         if (st) break;
       }
       if (!st) {
-        w.status = w.everPlayed ? 'browsing' : 'open';
-        w.message = '';
+        w.status = waf.isBlocked(w) ? 'waf_blocked' : (w.everPlayed ? 'browsing' : 'open');
+        w.message = waf.isBlocked(w) ? w.wafLast : '';
         return;
       }
       w.currentTime = st.t; w.duration = st.d;
@@ -267,6 +270,7 @@ class ManualRunner {
       if (!st.armed) { w.status = 'open'; w.message = 'video found, press Play'; return; }
       w.status = st.paused ? 'resuming' : (w._lastT != null && st.t <= w._lastT + 0.2 ? 'buffering' : 'playing');
       w.message = '';
+      if (w.status !== 'playing' && waf.isBlocked(w)) { w.status = 'waf_blocked'; w.message = w.wafLast; }
       w._lastT = st.t;
     } finally {
       w._busy = false;
@@ -319,11 +323,11 @@ class ManualRunner {
     if (!this.reportDir || !this.windows.length) return;
     const esc = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const cols = ['id', 'label', 'startUrl', 'lastUrl', 'status', 'watched', 'duration', 'resolution', 'drm',
-      'bufferEvents', 'autoResumes', 'downloadedMB', 'errorCount', 'lastErrors', 'openedAt', 'closedAt'];
+      'bufferEvents', 'autoResumes', 'downloadedMB', 'wafHits', 'wafLast', 'errorCount', 'lastErrors', 'openedAt', 'closedAt'];
     const lines = [cols.join(',')];
     for (const w of this.windows) {
       lines.push([w.id, w.label, w.startUrl, w.url, w.status, fmt(w.currentTime), fmt(w.duration), w.resolution,
-        w.drm ? 'yes' : 'no', w.bufferEvents, w.autoResumes, (w.bytes / 1048576).toFixed(1), w.errorCount,
+        w.drm ? 'yes' : 'no', w.bufferEvents, w.autoResumes, (w.bytes / 1048576).toFixed(1), w.wafHits, w.wafLast, w.errorCount,
         w.errors.slice(-5).map(e => `[${e.type}] ${e.text}`).join(' | '),
         new Date(w.openedAt).toLocaleString(), w.closedAt ? new Date(w.closedAt).toLocaleString() : ''].map(esc).join(','));
     }
@@ -333,7 +337,7 @@ class ManualRunner {
   snapshot() {
     let s;
     try { s = this.settings(); } catch (e) { s = {}; }
-    const list = this.windows.map(w => ({ ...w, errors: w.errors.slice(-15) }));
+    const list = this.windows.map(w => ({ ...w, errors: w.errors.slice(-15), wafBlocked: waf.isBlocked(w) }));
     const by = st => list.filter(w => w.status === st).length;
     return {
       defaultUrl: s.defaultUrl || '',
@@ -345,6 +349,7 @@ class ManualRunner {
         playing: by('playing'), buffering: by('buffering') + by('resuming'),
         finished: by('finished'), closed: by('closed'),
         errors: list.reduce((a, w) => a + w.errorCount, 0),
+        wafBlocked: list.filter(w => w.wafBlocked).length,
       },
       windows: list,
     };

@@ -72,6 +72,18 @@
   .errbtn { background: none; border: 0; color: var(--red); cursor: pointer; font-weight: 700; padding: 0; }
   .errbtn.zero { color: var(--muted); cursor: default; font-weight: 400; }
   tr.errrow td { background: #1b1416; white-space: normal; font: 12px/1.5 ui-monospace, Consolas, monospace; color: #e9b5b7; }
+  .s-waf_blocked { background: var(--red); }
+  .wafbadge { display: inline-block; margin-left: 5px; padding: 1px 6px; border-radius: 4px; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; }
+  .wafalert { display: none; padding: 12px 16px; border-radius: 10px; font-weight: 600; }
+  .wafalert.red { display: block; background: #4a1518; border: 1px solid var(--red); color: #ffd0d1; }
+  .wafalert.amber { display: block; background: #3a2c0c; border: 1px solid var(--amber); color: #ffe2a3; }
+  .wafalert small { display: block; font-weight: 400; margin-top: 4px; opacity: .9; }
+  .finderbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .finderbar label.inline input { width: 80px; }
+  .finderbtn { background: #7c3aed; }
+  .result { margin-top: 12px; padding: 12px 14px; border-radius: 8px; background: #13261b; border: 1px solid var(--green); font-size: 15px; font-weight: 600; display: none; }
+  .result.bad { background: #2a1416; border-color: var(--red); }
+  .result.warn { background: #2e240c; border-color: var(--amber); }
   .s-open { background: var(--grey); } .s-browsing { background: #3b4558; } .s-closed { background: #3b4558; }
 </style>
 </head>
@@ -92,6 +104,7 @@
 </nav>
 <main>
   <div class="banner" id="banner"></div>
+  <div class="wafalert" id="wafAlert"></div>
 
   <div class="card manual-only">
     <h2>Manual Mode: open a window, log in and use the site yourself</h2>
@@ -122,6 +135,24 @@
 
   <div class="tiles auto-only" id="tiles"></div>
 
+  <div class="card auto-only">
+    <h2>🔍 Safe Limit Finder: how many tabs can this internet connection run before the WAF blocks?</h2>
+    <div class="finderbar">
+      <label class="inline">Add <input id="fStep" type="number" min="1" placeholder="5"> tabs per step</label>
+      <label class="inline">Watch each step <input id="fWait" type="number" min="10" placeholder="300"> sec</label>
+      <button class="btn finderbtn" id="finderBtn">🔍 Find safe limit</button>
+      <span id="fStatus" style="color:var(--muted)"></span>
+    </div>
+    <p class="hint">Uses the accounts in accounts.csv. The tool adds tabs step by step and stops at the first WAF block (or when this computer runs out of CPU/RAM), then closes all tabs. AWS WAF looks back about 5 minutes, so 300 sec per step gives the most reliable answer.</p>
+    <div class="tablewrap" id="fTableWrap" style="display:none;margin-top:10px">
+      <table>
+        <thead><tr><th>Step</th><th class="num">Tabs</th><th class="num">Playing</th><th class="num">Requests/min</th><th class="num">WAF blocks</th><th class="num">CPU %</th><th class="num">RAM %</th><th>Result</th></tr></thead>
+        <tbody id="fRows"></tbody>
+      </table>
+    </div>
+    <div class="result" id="fResult"></div>
+  </div>
+
   <div class="grid">
     <div class="card">
       <h2>System resources (this machine)</h2>
@@ -132,6 +163,9 @@
         <dt>Network (download)</dt><dd id="net">–</dd>
         <dt>Total downloaded</dt><dd id="dl">–</dd>
         <dt>Browser processes</dt><dd id="browsers">–</dd>
+        <dt>Requests/min (this IP)</dt><dd id="rpm">–</dd>
+        <dt>WAF blocks seen</dt><dd id="wafTotal">–</dd>
+        <dt>Public IP</dt><dd><span id="pubIp">–</span> <button class="mini" id="pubIpBtn">Show</button></dd>
         <dt>Machine</dt><dd id="machine">–</dd>
       </dl>
     </div>
@@ -156,7 +190,7 @@
       <h2 style="margin:0;flex:1">Sessions (one row = one tab = one login)</h2>
       <select id="filter">
         <option value="">All statuses</option>
-        <option>playing</option><option>buffering</option><option>recovering</option>
+        <option>playing</option><option value="waf_blocked">WAF blocked</option><option>buffering</option><option>recovering</option>
         <option>waiting_otp</option><option>logging_in</option><option>finished</option>
         <option>error</option><option>queued</option><option>stopped</option>
       </select>
@@ -225,7 +259,7 @@ function render(d) {
   $('tiles').innerHTML =
     tile('', t.sessions, 'Total sessions') + tile('g', t.playing, 'Playing') + tile('a', t.buffering, 'Buffering / paused') +
     tile('a', t.recovering, 'Recovering') + tile('', t.loggingIn, 'Logging in / loading') + tile('', t.waitingOtp, 'Waiting for OTP') +
-    tile('bl', t.finished, 'Finished') + tile('r', t.error, 'Errors') + tile('', t.queued, 'Queued');
+    tile('bl', t.finished, 'Finished') + tile('r', t.error, 'Errors') + tile('r', t.wafBlocked, 'WAF blocked') + tile('', t.queued, 'Queued');
 
   const s = d.system;
   $('cpu').textContent = `${s.cpuPercent}% of ${s.cpuCores} cores`; meter('cpuM', s.cpuPercent);
@@ -281,18 +315,19 @@ function renderRows(list) {
     if (!tr.isConnected) tbody.appendChild(tr);
     const pct = r.duration ? Math.min(100, (r.currentTime / r.duration) * 100) : 0;
     let details = esc(r.message || r.lastError);
+    if (r.wafHits) details += ` <span style="color:var(--red)">WAF ×${r.wafHits}: ${esc(r.wafLast)}</span>`;
     if (r.screenshot) details += ` <a href="/results/${encodeURIComponent(runDir.split(/[\\/]/).pop())}/screenshots/${encodeURIComponent(r.screenshot)}" target="_blank">screenshot</a>`;
     const otpCell = r.status === 'waiting_otp'
       ? `<div class="otp"><input id="otp-${r.id}" placeholder="OTP" inputmode="numeric" onkeydown="if(event.key==='Enter')sendOtp(${r.id})"><button onclick="sendOtp(${r.id})">Send</button></div>`
       : '';
-    const sig = [r.status, r.message, r.lastError, Math.floor(r.currentTime), r.duration, r.loginMs, r.startupMs, r.bufferEvents, r.pauseResumes, r.recoveries, r.resolution, Math.floor(r.bytes / 1048576), r.screenshot].join('|');
+    const sig = [r.status, r.message, r.lastError, Math.floor(r.currentTime), r.duration, r.loginMs, r.startupMs, r.bufferEvents, r.pauseResumes, r.recoveries, r.resolution, Math.floor(r.bytes / 1048576), r.screenshot, r.wafBlocked, r.wafHits].join('|');
     if (tr.dataset.sig === sig) continue;
     const otpFocused = tr.contains(document.activeElement) && r.status === 'waiting_otp' && tr.dataset.status === 'waiting_otp';
     if (otpFocused) continue;
     tr.dataset.sig = sig; tr.dataset.status = r.status;
     tr.innerHTML =
       `<td>${r.id}</td><td>${esc(r.email)}</td>` +
-      `<td><span class="pill s-${r.status}">${r.status.replace('_', ' ')}</span></td>` +
+      `<td><span class="pill s-${r.status}">${r.status.replace('_', ' ')}</span>${r.wafBlocked && r.status !== 'waf_blocked' ? '<span class="wafbadge">WAF</span>' : ''}</td>` +
       `<td><span class="prog"><i style="width:${pct}%"></i></span>${fmt(r.currentTime)}${r.duration ? ' / ' + fmt(r.duration) : ''}</td>` +
       `<td class="num">${ms(r.loginMs)}</td><td class="num">${ms(r.startupMs)}</td>` +
       `<td class="num">${r.bufferEvents}</td><td class="num">${r.pauseResumes}</td><td class="num">${r.recoveries}</td>` +
@@ -300,6 +335,56 @@ function renderRows(list) {
       `<td class="msg">${otpCell}${details}</td>`;
   }
   for (const [id, tr] of rowEls) if (!seen.has(id)) { tr.remove(); rowEls.delete(id); }
+}
+
+// ---------- v1.2: WAF alert, public IP, Safe Limit Finder ----------
+$('pubIpBtn').onclick = async () => {
+  $('pubIp').textContent = '…';
+  const r = await fetch('/api/public-ip', { method: 'POST' }).then(r => r.json());
+  $('pubIp').textContent = r.ok ? r.ip : '–';
+  if (!r.ok) showBanner(r.error);
+};
+$('finderBtn').onclick = async () => {
+  $('finderBtn').disabled = true; $('startBtn').disabled = true;
+  const body = { finder: true, step: $('fStep').value || undefined, stepWaitSec: $('fWait').value || undefined };
+  const r = await fetch('/api/start', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(r => r.json());
+  if (!r.ok) { showBanner(r.error); $('finderBtn').disabled = false; $('startBtn').disabled = false; } else { showBanner(''); $('logs').textContent = ''; lastLogSeq = 0; }
+};
+
+function renderWaf(d) {
+  const w = d.waf; if (!w) return;
+  $('rpm').textContent = w.requestsPerMinute;
+  $('wafTotal').textContent = w.totalHits;
+  if (w.publicIp) $('pubIp').textContent = w.publicIp;
+  const a = $('wafAlert');
+  const autoN = d.totals.wafBlocked || 0, manN = (d.manual && d.manual.totals.wafBlocked) || 0;
+  const last = w.recent[w.recent.length - 1];
+  if (w.blockedNow) {
+    a.className = 'wafalert red';
+    a.innerHTML = `🚫 WAF is blocking this internet connection: ${autoN + manN} tab(s) blocked right now (Auto ${autoN}, Manual ${manN}).` +
+      `<small>Last: ${esc(last ? last.kind + ' on ' + last.where : '')} · ${w.requestsPerMinute} requests/min from this IP. Fewer tabs, or ask your team to whitelist this IP.</small>`;
+  } else if (w.totalHits) {
+    a.className = 'wafalert amber';
+    a.innerHTML = `⚠ WAF blocked ${w.totalHits} request(s) earlier (first at ${new Date(w.firstHitAt).toLocaleTimeString()}). Not blocking right now.` +
+      `<small>Last: ${esc(last ? last.kind + ' on ' + last.where : '')}</small>`;
+  } else { a.className = 'wafalert'; a.innerHTML = ''; }
+}
+
+function renderFinder(d) {
+  const f = d.finder;
+  $('finderBtn').disabled = d.running;
+  if (!f) { $('fStatus').textContent = ''; return; }
+  $('fStatus').textContent = f.done ? '' :
+    `Step ${f.stepNo}: ${f.tabs} tabs · ${f.phase}${f.stepLeftSec != null ? ` · ${f.stepLeftSec}s left in this step` : ''}`;
+  $('fTableWrap').style.display = f.history.length ? '' : 'none';
+  $('fRows').innerHTML = f.history.map(h => `<tr><td>${h.step}</td><td class="num">${h.tabs}</td><td class="num">${h.playing}</td><td class="num">${h.requestsPerMinute}</td><td class="num">${h.wafHits}</td><td class="num">${h.cpuPercent}</td><td class="num">${h.ramPercent}</td>` +
+    `<td><span class="pill ${h.result === 'OK' ? 's-playing' : 's-error'}">${h.result}</span></td></tr>`).join('');
+  const r = $('fResult');
+  if (f.done && f.result) {
+    r.style.display = 'block';
+    r.className = 'result' + (f.outcome === 'waf' ? ' bad' : f.outcome === 'machine' || f.outcome === 'stopped' ? ' warn' : '');
+    r.textContent = (f.outcome === 'waf' ? '🚫 ' : f.outcome === 'none' ? '✅ ' : '⚠ ') + f.result;
+  } else r.style.display = 'none';
 }
 
 // ---------- Mode tabs ----------
@@ -340,7 +425,7 @@ function renderManual(m) {
   mUrlFilled = true;
   const t = m.totals;
   $('mTiles').innerHTML = tile('', t.open, 'Open windows') + tile('g', t.playing, 'Playing') + tile('a', t.buffering, 'Buffering / paused') +
-    tile('bl', t.finished, 'Finished (auto-closed)') + tile('', t.closed, 'Closed') + tile('r', t.errors, 'Errors seen');
+    tile('bl', t.finished, 'Finished (auto-closed)') + tile('', t.closed, 'Closed') + tile('r', t.wafBlocked || 0, 'WAF blocked') + tile('r', t.errors, 'Errors seen');
   const tbody = $('mRows');
   for (const w of m.windows) {
     let x = mRowEls.get(w.id);
@@ -355,7 +440,7 @@ function renderManual(m) {
     const lbl = c[1].firstElementChild;
     if (document.activeElement !== lbl && lbl.value !== w.label) lbl.value = w.label;
     c[2].innerHTML = `${esc(w.title || '–')}<small>${esc(w.url)}</small>`;
-    c[3].innerHTML = `<span class="pill s-${w.status}">${w.status}</span>${w.message ? `<div style="color:var(--muted);font-size:12px">${esc(w.message)}</div>` : ''}`;
+    c[3].innerHTML = `<span class="pill s-${w.status}">${w.status.replace('_', ' ')}</span>${w.wafBlocked && w.status !== 'waf_blocked' ? '<span class="wafbadge">WAF</span>' : ''}${w.message ? `<div style="color:var(--muted);font-size:12px">${esc(w.message)}</div>` : ''}`;
     const pct = w.duration ? Math.min(100, (w.currentTime / w.duration) * 100) : 0;
     c[4].innerHTML = w.duration || w.currentTime ? `<span class="prog"><i style="width:${pct}%"></i></span>${fmt(w.currentTime)}${w.duration ? ' / ' + fmt(w.duration) : ''}` : '–';
     c[5].textContent = w.autoResumes; c[6].textContent = w.bufferEvents;
@@ -372,7 +457,7 @@ function renderManual(m) {
 
 function connect() {
   const es = new EventSource('/api/stream');
-  es.onmessage = e => { const d = JSON.parse(e.data); render(d); renderManual(d.manual); };
+  es.onmessage = e => { const d = JSON.parse(e.data); render(d); renderManual(d.manual); renderWaf(d); renderFinder(d); };
   es.onerror = () => { es.close(); setTimeout(connect, 2000); };
 }
 connect();

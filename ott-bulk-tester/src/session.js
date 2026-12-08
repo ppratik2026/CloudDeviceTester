@@ -1,6 +1,7 @@
 'use strict';
 const path = require('path');
 const { getOtp, sleep } = require('./otp');
+const { waf, settings: wafSettings } = require('./waf');
 
 // Injected into every page before the site's own scripts run: the page always
 // believes it is visible and focused, so players never auto-pause in background.
@@ -80,6 +81,7 @@ class Session {
       currentTime: 0, duration: 0, bufferedAhead: 0, resolution: '',
       bufferEvents: 0, pauseResumes: 0, recoveries: 0, droppedFrames: 0, drm: false,
       bytes: 0, loginMs: null, startupMs: null,
+      wafHits: 0, wafLast: '', wafLastAt: null,
       startedAt: null, endedAt: null, lastError: '', screenshot: '',
     };
   }
@@ -122,6 +124,7 @@ class Session {
       ignoreHTTPSErrors: true,
     });
     await this.context.addInitScript(KEEP_VISIBLE_SCRIPT);
+    waf.attach(this.context, this.state, `auto #${this.id} ${this.account.email}`);
     if (b.blockImages) {
       await this.context.route('**/*', route =>
         route.request().resourceType() === 'image' ? route.abort() : route.continue());
@@ -333,6 +336,8 @@ class Session {
         s.pauseResumes++;
         const f = await this.findVideoFrame();
         if (f) await f.evaluate(playVideo, [P.videoSelector, this.muted(), null]).catch(() => {});
+      } else if (waf.isBlocked(this.state)) {
+        this.set('waf_blocked', `stuck at ${fmt(st.t)}, ${this.state.wafLast}`);
       } else {
         this.set('buffering', `stuck at ${fmt(st.t)}`);
       }
@@ -362,6 +367,15 @@ class Session {
     this.state.lastError = reason;
     await this.screenshot(`recovery${this.state.recoveries}`);
     if (this.state.recoveries > max) throw new Error(`Gave up after ${max} recoveries. Last: ${reason}`);
+    // Reloading while the WAF is blocking only sends more requests: wait first.
+    const backoff = wafSettings().retryBackoffSec;
+    if (backoff > 0 && waf.isBlocked(this.state)) {
+      this.set('waf_blocked', `WAF is blocking (${this.state.wafLast}), waiting ${backoff}s before retry`);
+      this.log(`WAF block seen, waiting ${backoff}s before reload`);
+      const until = Date.now() + backoff * 1000;
+      while (!this.stopped && Date.now() < until) await sleep(1000);
+      if (this.stopped) throw new Error('Stopped');
+    }
     this.set('recovering', reason);
 
     if (this.crashed || this.page.isClosed()) await this.newPage();

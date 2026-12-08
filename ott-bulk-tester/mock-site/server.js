@@ -8,6 +8,26 @@ const crypto = require('crypto');
 const express = require('express');
 
 const app = express();
+
+// Optional fake WAF rate limit, to try the v1.2 WAF alert and Safe Limit Finder.
+// MOCK_WAF_LIMIT=150 -> block (403) while more than 150 requests came in the last MOCK_WAF_WINDOW_SEC (default 30).
+const WAF_LIMIT = Number(process.env.MOCK_WAF_LIMIT || 0);
+const WAF_WINDOW = Number(process.env.MOCK_WAF_WINDOW_SEC || 30) * 1000;
+const hits = [];
+if (WAF_LIMIT) {
+  console.log(`Fake WAF ON: max ${WAF_LIMIT} requests per ${WAF_WINDOW / 1000}s`);
+  app.use((req, res, next) => {
+    const now = Date.now();
+    hits.push(now);
+    while (hits.length && hits[0] < now - WAF_WINDOW) hits.shift();
+    if (hits.length > WAF_LIMIT) {
+      res.set('Server', 'awselb/2.0');
+      return res.status(403).send('<html><body><h1>403 Forbidden</h1>Request blocked.</body></html>');
+    }
+    next();
+  });
+}
+
 app.use(express.urlencoded({ extended: false }));
 const sessions = new Map(); // token -> { email, otpOk }
 
@@ -45,6 +65,9 @@ app.post('/otp', (req, res) => {
   res.redirect('/home');
 });
 
+// Players of real OTT sites call APIs every few seconds (heartbeat / analytics).
+app.get('/api/heartbeat', (req, res) => res.json({ ok: true }));
+
 // Test-only OTP endpoint, the kind a staging server can expose for "api" OTP mode.
 app.get('/test-api/otp', (req, res) => res.json({ email: req.query.email, otp: '123456' }));
 
@@ -58,6 +81,7 @@ app.get('/movie/:id', auth, (req, res) => res.send(page(`Movie ${req.params.id}`
 <script>
   const v = document.getElementById('player');
   document.getElementById('play-btn').onclick = () => v.play();
+  setInterval(() => { if (!v.paused) fetch('/api/heartbeat?t=' + Math.floor(v.currentTime)).catch(() => {}); }, 2000);
   // Like many OTT players: pause when the tab goes to the background.
   document.addEventListener('visibilitychange', () => { if (document.hidden) v.pause(); });
   // Movie 3: simulates a player that pauses by itself every 15 s.

@@ -12,8 +12,16 @@ function cpuTimes() {
   return { idle, total };
 }
 
-// System-wide CPU % since the previous call, plus RAM.
+let last = null, lastAt = 0;
+
+// System-wide CPU % (averaged over at least 1 s), plus RAM. Safe to call from several places.
 function sample() {
+  if (last && Date.now() - lastAt < 1000) return last;
+  last = measure(); lastAt = Date.now();
+  return last;
+}
+
+function measure() {
   const now = cpuTimes();
   const dTotal = now.total - prev.total;
   const dIdle = now.idle - prev.idle;

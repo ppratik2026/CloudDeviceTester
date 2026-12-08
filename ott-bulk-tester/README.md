@@ -1,9 +1,11 @@
-# OTT Bulk Tester (v1.1)
+# OTT Bulk Tester (v1.2)
 
 Aapki OTT website ko test karne ka tool. Isme **2 modes** hain:
 
 - **🖐 Manual Mode (v1.1 mein naya):** dashboard mein link daalkar **➕** dabayein. Har click par ek nayi alag window khulti hai. Login, OTP aur movie, sab aap khud karte hain. Tool sirf dhyan rakhta hai ki Play dabane ke baad movie kabhi hold na ho, aur movie khatam hote hi window band ho jaaye.
 - **⚙ Auto Mode (bulk):** tool khud 100 tak sessions mein login karke movie chalata hai (neeche details).
+
+v1.2 mein dono modes ke liye **🚫 WAF Blocked alert** aur Auto Mode mein **🔍 Safe Limit Finder** jode gaye hain (neeche section dekhein).
 
 ## 🖐 Manual Mode: kaise use karein
 
@@ -36,6 +38,51 @@ Manual Mode ki settings `config.json` ke `manual` section mein hain:
 | `windowWidth` / `windowHeight` | 1000 / 650 | Window ka size |
 
 > Manual Mode ke liye screen chahiye, kyunki windows aapko dikhni chahiye. Isliye ise apne Windows PC par chalayein.
+
+---
+
+## 🚫 WAF Blocked alert (v1.2)
+
+Aapki website par AWS WAF rate limit laga hai. Ek internet connection se bahut saare tabs chalenge, to WAF us IP ko block kar sakta hai. Tool ab ye apne aap pakadta hai, **Auto aur Manual dono modes mein**:
+
+- Dashboard ke upar **laal alert:** "WAF is blocking this internet connection: X tabs blocked". Block khatam hone ke baad ye peela ho jaata hai: "WAF blocked earlier".
+- Har tab ki row par laal **WAF** badge, aur kis URL par block hua.
+- **"WAF blocked"** tile, aur System card mein **"Requests/min (this IP)"**, jo batata hai ki aapka internet connection website par kitni requests bhej raha hai.
+- **Public IP → Show** button: aapka public IP dikhata hai, jo team ko whitelist ke liye bhejna hota hai.
+- Auto Mode mein WAF block hone par tool turant reload nahi karta (usse block lamba hota hai), balki `retryBackoffSec` (60 sec) ruk kar retry karta hai.
+- Report CSV mein `wafHits` aur `wafLast` columns.
+
+**Kya WAF block maana jaata hai:**
+- HTTP **403** (block), **405** (CAPTCHA), **429** (rate limit)
+- AWS ka `x-amzn-waf-action` header (CAPTCHA/Challenge)
+
+Agar aapka DRM license server normal 403 deta hai aur galat alert aata hai, to `config.json` mein `waf.hosts` mein sirf apni website ke domains likh dein, jaise `["yoursite.com", "api.yoursite.com"]`.
+
+## 🔍 Safe Limit Finder (v1.2)
+
+Ye batata hai ki **aapke internet connection par kitne tabs safe hain**, WAF block hone se pehle.
+
+1. `accounts.csv` mein kaafi accounts rakhein (jaise 70).
+2. Dashboard mein **⚙ Auto Mode** tab kholein.
+3. **Add [5] tabs per step** aur **Watch each step [300] sec** set karke **🔍 Find safe limit** dabayein.
+4. Tool har step mein 5 tabs jodta hai aur 5 minute dekhta hai: WAF block hua ya nahi, CPU/RAM kitna gaya.
+5. Pehla WAF block aate hi tool ruk jaata hai, saare tabs band karta hai (taaki block jaldi hat jaaye), aur result dikhata hai, jaise:
+   > 🚫 WAF started blocking at about 35 tabs. Safe limit on this internet connection: about 30 tabs (~1,200 requests/min from this IP).
+6. Har step ki table (tabs, requests/min, WAF blocks, CPU, RAM) `results/run-…/safe-limit.csv` mein bhi save hoti hai.
+
+**Time:** AWS WAF lagbhag pichhle 5 minute ki requests ginta hai, isliye har step 5 minute ka rakha hai. 70 tabs tak 5-5 karke jaane mein lagbhag 70 minute lagenge. Jaldi andaaza chahiye to step 10 aur wait 180 sec rakh sakte hain, lekin tab result thoda kam pakka hoga.
+
+**Result ka use:**
+- Safe limit 70 se kam aaye, to ya to team se apne public IP ko WAF mein whitelist karwayein,
+- ya tabs ko alag internet connections (office WiFi + mobile hotspot) par baant dein: har connection par safe limit tak.
+
+Settings `config.json` ke `waf` aur `finder` sections mein hain.
+
+Demo site par try karne ke liye nakli WAF ke saath chalayein:
+- Linux/Mac: `MOCK_WAF_LIMIT=100 npm run mock`
+- Windows: `set MOCK_WAF_LIMIT=100 && npm run mock`
+
+Isse demo site 30 sec mein 100 se zyada requests par 403 deti hai.
 
 ---
 
@@ -233,6 +280,7 @@ ott-bulk-tester/
   src/runner.js      launches and stops all sessions, report
   src/session.js     one tab: login → OTP → movie → keep playing → recover
   src/manual.js      Manual Mode: + windows, keep playing, close at end, error capture
+  src/waf.js         WAF block detection and requests-per-minute counter (v1.2)
   src/otp.js         fixed / api / manual OTP
   src/sysmon.js      CPU / RAM monitor
   public/index.html  dashboard
@@ -243,6 +291,7 @@ ott-bulk-tester/
 
 ## Version history
 
+- **v1.2**: WAF Blocked alert (Auto + Manual), Requests/min per IP, Public IP button, Auto Mode mein WAF backoff, Safe Limit Finder, demo site mein nakli WAF. v1.1 ke sab features waise hi hain.
 - **v1.1**: Manual Mode jodha gaya:
   - link box + ➕ button, har click par nayi alag window
   - login/OTP user khud karta hai

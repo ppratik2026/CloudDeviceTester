@@ -6,10 +6,18 @@ const { ROOT, loadConfig, loadAccounts } = require('./config');
 const { Runner } = require('./runner');
 const { submitManualOtp } = require('./otp');
 const { ManualRunner } = require('./manual');
+const { waf } = require('./waf');
 
 const VERSION = require('../package.json').version;
 const runner = new Runner();
 const manual = new ManualRunner(m => runner.log(m));
+// One log line per tab per minute when the WAF blocks it (not one per request).
+waf.onHit = (record, info, label) => {
+  const now = Date.now();
+  if (record._wafLoggedAt && now - record._wafLoggedAt < 60000) return;
+  Object.defineProperty(record, '_wafLoggedAt', { value: now, writable: true, enumerable: false, configurable: true });
+  runner.log(`[WAF] ${label}: ${info.kind} on ${info.where}`);
+};
 const app = express();
 app.use(express.json());
 app.use(express.static(path.join(ROOT, 'public')));
@@ -27,7 +35,8 @@ app.get('/api/info', (req, res) => {
 
 app.post('/api/start', async (req, res) => {
   try {
-    await runner.start({ sessions: req.body && req.body.sessions });
+    const b = req.body || {};
+    await runner.start({ sessions: b.sessions, finder: !!b.finder, step: b.step, stepWaitSec: b.stepWaitSec });
     res.json({ ok: true });
   } catch (e) {
     res.status(400).json({ ok: false, error: e.message });
@@ -51,6 +60,11 @@ app.get('/api/report', (req, res) => {
   const file = path.join(runner.runDir, 'report.csv');
   if (!fs.existsSync(file)) return res.status(404).send('Report not written yet');
   res.download(file, `ott-report-${path.basename(runner.runDir)}.csv`);
+});
+
+app.post('/api/public-ip', async (req, res) => {
+  try { res.json({ ok: true, ip: await waf.fetchPublicIp() }); }
+  catch (e) { res.json({ ok: false, error: 'Could not look up the public IP: ' + String(e.message || e).split('\n')[0] }); }
 });
 
 // ---- Manual Mode (v1.1) ----
@@ -78,7 +92,7 @@ app.get('/api/stream', (req, res) => {
   const send = () => {
     const snap = runner.snapshot();
     snap.system.browsers += manual.browsers.filter(Boolean).length;
-    res.write(`data: ${JSON.stringify({ ...snap, manual: manual.snapshot() })}\n\n`);
+    res.write(`data: ${JSON.stringify({ ...snap, manual: manual.snapshot(), waf: waf.summary() })}\n\n`);
   };
   send();
   const t = setInterval(send, 1000);

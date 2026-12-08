@@ -1,5 +1,5 @@
 {
-  "_comment": "OTT Bulk Tester v1.1 config. Selectors are CSS selectors from YOUR website. Keys starting with _ are notes only.",
+  "_comment": "OTT Bulk Tester v1.2 config. Selectors are CSS selectors from YOUR website. Keys starting with _ are notes only.",
 
   "dashboardPort": 8080,
   "_dashboardHost_note": "127.0.0.1 = only this computer can open the dashboard. On a cloud server keep it and use an SSH tunnel.",
@@ -75,6 +75,31 @@
     "windowHeight": 650,
     "windowsPerBrowser": 10,
     "checkIntervalSec": 2
+  },
+
+  "waf": {
+    "_note": "v1.2: spots WAF blocks / rate limits / CAPTCHA in every tab (Auto and Manual mode).",
+    "enabled": true,
+    "_statusCodes_note": "HTTP codes treated as a WAF block. AWS WAF: 403 = block, 405 = CAPTCHA, 429 = rate limit (if set as custom response). AWS CAPTCHA/Challenge are also caught by their x-amzn-waf-action header.",
+    "statusCodes": [403, 405, 429],
+    "_hosts_note": "Empty = watch every domain. If your DRM licence server gives normal 403s, list only your site's domains here, e.g. [\"yoursite.com\", \"api.yoursite.com\"].",
+    "hosts": [],
+    "_blockedWindowSec_note": "A tab counts as blocked for this many seconds after its last WAF response.",
+    "blockedWindowSec": 60,
+    "_retryBackoffSec_note": "Auto mode: wait this long before reloading a tab that the WAF is blocking (reloading sooner makes the block last longer).",
+    "retryBackoffSec": 60,
+    "publicIpUrl": "https://api.ipify.org?format=json"
+  },
+
+  "finder": {
+    "_note": "v1.2 Safe Limit Finder: adds tabs in steps and stops at the first WAF block. Uses accounts.csv and the Auto mode settings.",
+    "step": 5,
+    "_stepWaitSec_note": "How long to watch each step. AWS WAF rate rules look back 1-10 minutes (5 by default), so 300 s gives a reliable answer.",
+    "stepWaitSec": 300,
+    "stopCpuPercent": 90,
+    "stopRamPercent": 90,
+    "_stopAllWhenDone_note": "true = close every tab as soon as the result is known, so the WAF block clears quickly.",
+    "stopAllWhenDone": true
   },
 
   "player": {

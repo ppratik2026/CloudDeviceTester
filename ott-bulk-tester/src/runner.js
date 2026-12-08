@@ -6,6 +6,7 @@ const { ROOT, loadConfig, loadAccounts } = require('./config');
 const { Session, fmt } = require('./session');
 const { cancelAllManual, sleep } = require('./otp');
 const sysmon = require('./sysmon');
+const { waf } = require('./waf');
 
 const CHROME_ARGS = [
   '--autoplay-policy=no-user-gesture-required',
@@ -43,6 +44,7 @@ class Runner {
     this.baselineRamGB = null;
     this.fatal = '';
     this.warnings = [];
+    this.finder = null;
   }
 
   log(msg) {
@@ -70,7 +72,9 @@ class Runner {
     this.sessions = accounts.map((a, i) => new Session(i + 1, a, cfg, ctx));
     this.log(`Starting ${this.sessions.length} sessions | browser=${cfg.browser.channel} headless=${!!cfg.browser.headless} | OTP=${cfg.login.otp && cfg.login.otp.enabled ? cfg.login.otp.mode : 'off'}`);
     this.reportTimer = setInterval(() => this.writeReport(), 30000);
-    this.launchAll().catch(e => {
+    if (overrides.finder) this.setupFinder(cfg, overrides);
+    const launcher = this.finder ? this.launchFinder() : this.launchAll();
+    launcher.catch(e => {
       if (this.stopRequested) return;
       this.fatal = String(e.message || e).split('\n')[0];
       if (/Executable doesn't exist|is not found at|distribution .* is not found/i.test(this.fatal)) {
@@ -156,6 +160,110 @@ class Runner {
     }
   }
 
+  // ---- v1.2 Safe Limit Finder ----
+  // Adds tabs in steps and watches each step for WAF blocks and machine limits.
+  setupFinder(cfg, o) {
+    const f = cfg.finder || {};
+    const n = v => (v != null && v !== '' && !isNaN(Number(v)) ? Number(v) : null);
+    this.finder = {
+      step: Math.max(1, n(o.step) ?? f.step ?? 5),
+      stepWaitSec: Math.max(10, n(o.stepWaitSec) ?? f.stepWaitSec ?? 300),
+      stopCpuPercent: f.stopCpuPercent ?? 90,
+      stopRamPercent: f.stopRamPercent ?? 90,
+      stopAllWhenDone: f.stopAllWhenDone !== false,
+      maxTabs: this.sessions.length,
+      stepNo: 0, tabs: 0, phase: 'starting', stepStartedAt: null,
+      history: [], done: false, outcome: '', safeTabs: null, result: '',
+    };
+    this.log(`[finder] Safe limit finder: +${this.finder.step} tabs per step, ${this.finder.stepWaitSec}s per step, up to ${this.finder.maxTabs} tabs (accounts in CSV)`);
+  }
+
+  async launchFinder() {
+    const f = this.finder;
+    const per = Math.max(1, this.cfg.run.sessionsPerBrowser || 10);
+    const gap = this.cfg.run.launchIntervalMs ?? 3000;
+    const runs = [];
+    let launched = 0;
+    let outcome = '';
+    while (launched < this.sessions.length && !this.stopRequested && !outcome) {
+      const hitsBefore = waf.totalHits;
+      const target = Math.min(launched + f.step, this.sessions.length);
+      f.stepNo++; f.phase = 'adding tabs';
+      this.log(`[finder] step ${f.stepNo}: going up to ${target} tabs`);
+      for (; launched < target && !this.stopRequested; launched++) {
+        const no = Math.floor(launched / per);
+        const browser = await this.getBrowser(no);
+        if (this.stopRequested) break;
+        runs.push(this.sessions[launched].run(browser, no + 1));
+        f.tabs = launched + 1;
+        if (waf.totalHits > hitsBefore) { outcome = 'waf'; break; }
+        await sleep(gap);
+      }
+      if (this.stopRequested) break;
+      f.phase = 'watching'; f.stepStartedAt = Date.now();
+      let hotCpu = 0, peakCpu = 0, peakRam = 0, peakRpm = 0;
+      while (!outcome && !this.stopRequested && Date.now() - f.stepStartedAt < f.stepWaitSec * 1000) {
+        await sleep(3000);
+        const sys = sysmon.sample();
+        peakCpu = Math.max(peakCpu, sys.cpuPercent); peakRam = Math.max(peakRam, sys.ramPercent);
+        peakRpm = Math.max(peakRpm, waf.requestsPerMinute());
+        if (waf.totalHits > hitsBefore) outcome = 'waf';
+        else if (sys.ramPercent >= f.stopRamPercent) outcome = 'machine';
+        else if (sys.cpuPercent >= f.stopCpuPercent) { if (++hotCpu >= 5) outcome = 'machine'; }
+        else hotCpu = 0;
+      }
+      const sys = sysmon.sample();
+      f.history.push({
+        step: f.stepNo, tabs: f.tabs,
+        playing: this.sessions.filter(x => x.state.status === 'playing').length,
+        requestsPerMinute: Math.max(peakRpm, waf.requestsPerMinute()),
+        wafHits: waf.totalHits - hitsBefore,
+        cpuPercent: Math.max(peakCpu, sys.cpuPercent), ramPercent: Math.max(peakRam, sys.ramPercent),
+        result: outcome === 'waf' ? 'WAF BLOCKED' : outcome === 'machine' ? 'MACHINE LIMIT' : 'OK',
+      });
+      this.log(`[finder] step ${f.stepNo} (${f.tabs} tabs): ${f.history[f.history.length - 1].result}, ~${f.history[f.history.length - 1].requestsPerMinute} requests/min`);
+    }
+    if (!this.stopRequested) this.finishFinder(outcome);
+    if (f.stopAllWhenDone && !this.stopRequested) {
+      await this.stop();
+      return;
+    }
+    await Promise.allSettled(runs);
+    if (!this.stopRequested) {
+      this.log('All sessions have ended');
+      await this.finish();
+    }
+  }
+
+  finishFinder(outcome) {
+    const f = this.finder;
+    const okSteps = f.history.filter(h => h.result === 'OK');
+    const lastOk = okSteps[okSteps.length - 1];
+    f.done = true; f.phase = 'done'; f.outcome = outcome || 'none';
+    f.safeTabs = outcome ? (lastOk ? lastOk.tabs : 0) : f.tabs;
+    const rpm = lastOk ? lastOk.requestsPerMinute : null;
+    if (outcome === 'waf') {
+      f.result = lastOk
+        ? `WAF started blocking at about ${f.tabs} tabs. Safe limit on this internet connection: about ${lastOk.tabs} tabs (~${rpm} requests/min from this IP).`
+        : `WAF blocked already in the first step (${f.tabs} tabs). Try a smaller step, or ask your team to whitelist this IP.`;
+    } else if (outcome === 'machine') {
+      f.result = `This computer reached its own limit (CPU/RAM) at ${f.tabs} tabs, before any WAF block. Safe on this computer: about ${f.safeTabs} tabs.`;
+    } else {
+      f.result = `No WAF block up to ${f.tabs} tabs (every account in accounts.csv was used). Add more accounts to test further.`;
+    }
+    this.log(`[finder] RESULT: ${f.result}`);
+    this.writeFinderReport();
+  }
+
+  writeFinderReport() {
+    if (!this.runDir || !this.finder) return;
+    const f = this.finder;
+    const lines = ['step,tabs,playing,requestsPerMinute,wafHits,cpuPercent,ramPercent,result'];
+    for (const h of f.history) lines.push([h.step, h.tabs, h.playing, h.requestsPerMinute, h.wafHits, h.cpuPercent, h.ramPercent, h.result].join(','));
+    lines.push('', `"RESULT: ${String(f.result).replace(/"/g, '""')}"`);
+    try { fs.writeFileSync(path.join(this.runDir, 'safe-limit.csv'), lines.join('\n')); } catch (e) { /* ignore */ }
+  }
+
   async stop() {
     if (!this.running || this.stopping) return;
     this.stopping = true;
@@ -174,6 +282,11 @@ class Runner {
     await Promise.allSettled(browsers.map(async p => { const b = await p; await b.close(); }));
     this.finishedAt = Date.now();
     this.writeReport();
+    if (this.finder && !this.finder.done) {
+      Object.assign(this.finder, { done: true, phase: 'stopped', outcome: 'stopped',
+        result: `Stopped by you at ${this.finder.tabs} tabs before a result.` });
+    }
+    this.writeFinderReport();
     this.running = false;
     this.stopping = false;
     this.log(`Test ended. Report: ${path.relative(ROOT, this.runDir)}${path.sep}report.csv`);
@@ -182,21 +295,21 @@ class Runner {
   writeReport() {
     if (!this.runDir) return;
     const cols = ['id', 'email', 'movieUrl', 'status', 'message', 'browserNo', 'watched', 'duration', 'loginMs', 'startupMs',
-      'bufferEvents', 'pauseResumes', 'recoveries', 'droppedFrames', 'resolution', 'drm', 'downloadedMB', 'lastError', 'screenshot'];
+      'bufferEvents', 'pauseResumes', 'recoveries', 'droppedFrames', 'resolution', 'drm', 'downloadedMB', 'wafHits', 'wafLast', 'lastError', 'screenshot'];
     const esc = v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const lines = [cols.join(',')];
     for (const s of this.sessions) {
       const st = s.state;
       lines.push([st.id, st.email, st.movieUrl, st.status, st.message, st.browserNo, fmt(st.currentTime), fmt(st.duration),
         st.loginMs, st.startupMs, st.bufferEvents, st.pauseResumes, st.recoveries, st.droppedFrames, st.resolution,
-        st.drm ? 'yes' : 'no', (st.bytes / 1048576).toFixed(1), st.lastError, st.screenshot].map(esc).join(','));
+        st.drm ? 'yes' : 'no', (st.bytes / 1048576).toFixed(1), st.wafHits || 0, st.wafLast || '', st.lastError, st.screenshot].map(esc).join(','));
     }
     try { fs.writeFileSync(path.join(this.runDir, 'report.csv'), lines.join('\n')); } catch (e) { /* ignore */ }
   }
 
   snapshot() {
     const sys = sysmon.sample();
-    const sessions = this.sessions.map(s => s.state);
+    const sessions = this.sessions.map(s => ({ ...s.state, wafBlocked: waf.isBlocked(s.state) }));
     const totalBytes = sessions.reduce((a, s) => a + s.bytes, 0);
     const now = Date.now();
     const dt = (now - this.prevBytesAt) / 1000;
@@ -243,8 +356,11 @@ class Runner {
         error: count('error'),
         queued: count('queued'),
         stopped: count('stopped'),
+        wafBlocked: sessions.filter(s => s.wafBlocked).length,
       },
       sessions,
+      finder: this.finder ? { ...this.finder, stepLeftSec: this.finder.phase === 'watching' && this.finder.stepStartedAt
+        ? Math.max(0, Math.round(this.finder.stepWaitSec - (Date.now() - this.finder.stepStartedAt) / 1000)) : null } : null,
       logs: this.logs.slice(-150),
     };
   }

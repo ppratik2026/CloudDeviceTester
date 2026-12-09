@@ -1,13 +1,51 @@
-# OTT Bulk Tester (v1.3)
+# OTT Bulk Tester (v2.0)
 
 Aapki OTT website ko test karne ka tool. Isme **2 modes** hain:
 
 - **🖐 Manual Mode (v1.1 mein naya):** dashboard mein link daalkar **➕** dabayein. Har click par ek nayi alag window khulti hai. Login, OTP aur movie, sab aap khud karte hain. Tool sirf dhyan rakhta hai ki Play dabane ke baad movie kabhi hold na ho, aur movie khatam hote hi window band ho jaaye.
 - **⚙ Auto Mode (bulk):** tool khud 100 tak sessions mein login karke movie chalata hai (neeche details).
 
+**v2.0: ab yeh ek proper desktop software hai (OTT Tester).** Setup.exe chalaiye, Start Menu / Desktop icon se kholiye. Terminal, `npm` ya browser mein `localhost` kholne ki zaroorat nahi. Naye **👤 Accounts** aur **🛠 Settings** tabs se `accounts.csv` aur `config.json` ab app ke andar hi edit hote hain (Excel `.xlsx` import bhi). Details neeche **"💻 Desktop app (v2.0)"** section mein.
+
 v1.3 mein **⬆ Update** tab joda gaya hai: naya version GitHub se ek click mein install hota hai (neeche section dekhein).
 
 v1.2 mein dono modes ke liye **🚫 WAF Blocked alert** aur Auto Mode mein **🔍 Safe Limit Finder** jode gaye hain (neeche section dekhein).
+
+## 💻 Desktop app (v2.0)
+
+### Install
+| System | File | Kaise |
+|---|---|---|
+| Windows 10/11 | `OTT-Tester-Setup-2.0.0.exe` | Double-click, Next → Install. Desktop aur Start Menu par **OTT Tester** icon ban jaata hai. |
+| Mac (Intel) | `OTT-Tester-2.0.0-x64.dmg` | dmg kholiye, **OTT Tester** ko **Applications** mein drag kijiye. |
+| Mac (M1/M2/M3/M4) | `OTT-Tester-2.0.0-arm64.dmg` | Upar jaisa hi. |
+| Linux (Ubuntu/Debian) | `OTT-Tester-2.0.0.deb` | `sudo apt install ./OTT-Tester-2.0.0.deb` |
+| Linux (koi bhi) | `OTT-Tester-2.0.0.AppImage` | `chmod +x OTT-Tester-2.0.0.AppImage` phir double-click. |
+
+**Zaroori:** computer mein **Google Chrome** install hona chahiye (DRM/Widevine movies ke liye). Windows par Chrome na ho to app khud **Microsoft Edge** use karta hai.
+
+**Pehli baar warning aaye to (app signed nahi hai, isliye normal hai):**
+- Windows: "Windows protected your PC" → **More info** → **Run anyway**.
+- Mac: "cannot be opened" → app par **right-click → Open → Open**. Phir bhi na khule to Terminal mein: `xattr -dr com.apple.quarantine "/Applications/OTT Tester.app"`
+
+### Use
+- App kholte hi wahi dashboard dikhta hai: **🖐 Manual Mode, ⚙ Auto Mode, 👤 Accounts, 🛠 Settings, ⬆ Update**.
+- **👤 Accounts:** table mein email / password / OTP / movie link likhiye, **+ Add row**, **Save**. **Import** se `.xlsx` (Excel) ya `.csv` file laaiye (Replace ya Add choose kar sakte hain). **Export** se CSV download. Auto Mode chalte waqt accounts save nahi hote.
+- **🛠 Settings:** login selectors, OTP, player, run, WAF, finder sab form mein. Har field ke neeche note hai. Galat value par Save nahi hota. Purani file `config.json.bak` mein rehti hai. **Start demo website** button se demo site (localhost:3000) chal jaati hai.
+- **Menu → File → Open reports folder / Open data folder**: reports (CSV, screenshots) aur aapki settings yahan hain:
+  - Windows: `%APPDATA%\OTT Tester\data`
+  - Mac: `~/Library/Application Support/OTT Tester/data`
+  - Linux: `~/.config/OTT Tester/data`
+- App band karte waqt koi test chal raha ho to poochta hai: **Stop tests and quit** ya **Cancel**.
+- Update aane par app ke **⬆ Update** tab se setup file download hokar khud chalti hai. Aapke accounts, settings aur reports data folder mein hain, isliye update mein safe rehte hain.
+
+### Zip version abhi bhi hai
+`ott-bulk-tester-v2.0.zip` (purana tarika, `scripts\start-windows.bat`) bhi milta hai. Dono mein code ek hi hai. Servers/RDP par bina installer chalana ho to zip use karein.
+
+### Naya desktop version banana (developer ke liye)
+1. `ott-bulk-tester/package.json` aur `desktop/package.json` dono mein version badhaiye.
+2. Branch push karte hi GitHub Actions (**Build OTT Tester desktop app**) Windows, Mac aur Linux teeno ke installers banata hai. Actions → run → **Artifacts** se download kijiye.
+3. GitHub Release `vX.Y.Z` banaiye aur yeh files attach kijiye: `OTT-Tester-Setup-X.Y.Z.exe`, dono `.dmg`, `.AppImage`, `.deb`, aur zip users ke liye `ott-bulk-tester-vX.Y.zip`. Desktop app in installers ko, zip version zip ko update ke liye uthata hai.
 
 ## 🖐 Manual Mode: kaise use karein
 
@@ -353,6 +391,7 @@ ott-bulk-tester/
 
 ## Version history
 
+- **v2.0**: Desktop software (OTT Tester): Windows Setup.exe, Mac dmg, Linux AppImage/deb. Naye 👤 Accounts (Excel/CSV import-export) aur 🛠 Settings tabs. Windows par Chrome na ho to Edge. Desktop app installer se update hota hai. Zip version aur v1.3 ke sab features waise hi hain.
 - **v1.3**: Software Update tab: GitHub Releases se check aur install, backup, rollback, settings merge, auto-restart (naya launcher `scripts/launch.js`). v1.2 ke sab features waise hi hain.
 - **v1.2**: WAF Blocked alert (Auto + Manual), Requests/min per IP, Public IP button, Auto Mode mein WAF backoff, Safe Limit Finder, demo site mein nakli WAF. v1.1 ke sab features waise hi hain.
 - **v1.1**: Manual Mode jodha gaya:

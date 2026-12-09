@@ -6,14 +6,32 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { ROOT, loadConfig } = require('./config');
+const { ROOT, DATA, loadConfig } = require('./config');
 
-const TOKEN_FILE = path.join(ROOT, '.update-token');
+const TOKEN_FILE = path.join(DATA, '.update-token');
 const BACKUP_DIR = path.join(ROOT, 'backups');
 const WORK_DIR = path.join(ROOT, 'updates');
 // Never replaced by an update, never copied into a backup.
 const KEEP = new Set(['config.json', 'accounts.csv', 'results', 'backups', 'updates', 'node_modules', '.update-token']);
 const RESTART_CODE = 42;
+// v2.0 desktop app: updates come as installers, opened by the app itself.
+const IS_DESKTOP = process.env.OTT_DESKTOP === '1';
+let desktopInstaller = null; // (filePath) => Promise, set by the desktop app
+function setDesktopInstaller(fn) { desktopInstaller = fn; }
+
+// Which release file fits this computer.
+function pickAsset(assets, s) {
+  const zips = assets.filter(a => a.name.startsWith(s.assetPrefix) && a.name.endsWith('.zip'));
+  if (!IS_DESKTOP) return zips[0];
+  const by = re => assets.filter(a => re.test(a.name));
+  if (process.platform === 'win32') return by(/setup.*\.exe$/i)[0] || by(/\.exe$/i)[0];
+  if (process.platform === 'darwin') {
+    const dmgs = by(/\.dmg$/i);
+    return dmgs.find(a => a.name.includes(process.arch)) || dmgs.find(a => /universal/i.test(a.name)) || dmgs[0];
+  }
+  if (process.env.APPIMAGE) return by(/\.AppImage$/i)[0];
+  return by(/\.deb$/i)[0] || by(/\.AppImage$/i)[0];
+}
 
 function currentVersion() {
   return JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
@@ -88,7 +106,7 @@ class Updater {
       if (!res.ok) throw new Error(`GitHub answered HTTP ${res.status}`);
       const rel = await res.json();
       const version = String(rel.tag_name || '').replace(/^v/i, '');
-      const asset = (rel.assets || []).find(a => a.name.startsWith(s.assetPrefix) && a.name.endsWith('.zip'));
+      const asset = pickAsset(rel.assets || [], s);
       this.state.latest = {
         version, name: rel.name || rel.tag_name, notes: String(rel.body || '').slice(0, 4000),
         publishedAt: rel.published_at, assetName: asset ? asset.name : '', assetUrl: asset ? asset.url : '',
@@ -113,11 +131,16 @@ class Updater {
     if (why) throw new Error(why);
     const latest = this.state.latest || await this.check();
     if (!latest.newer) throw new Error(`You already have the latest version (v${currentVersion()})`);
-    if (!latest.assetUrl) throw new Error(`Release v${latest.version} has no ${settings().assetPrefix}*.zip file attached`);
+    if (!latest.assetUrl) {
+      throw new Error(IS_DESKTOP
+        ? `Release v${latest.version} has no installer for this computer (${process.platform})`
+        : `Release v${latest.version} has no ${settings().assetPrefix}*.zip file attached`);
+    }
     this.state.installing = true; this.state.progress = []; this.state.error = '';
     try {
-      fs.mkdirSync(WORK_DIR, { recursive: true });
-      const zipFile = path.join(WORK_DIR, latest.assetName);
+      const work = IS_DESKTOP ? path.join(DATA, 'updates') : WORK_DIR;
+      fs.mkdirSync(work, { recursive: true });
+      const zipFile = path.join(work, latest.assetName);
       this.step(`Downloading ${latest.assetName}...`);
       // GitHub answers with a redirect to its file server: follow it without the token.
       let res = await fetch(latest.assetUrl, { headers: this.headers({ Accept: 'application/octet-stream' }), redirect: 'manual' });
@@ -127,6 +150,12 @@ class Updater {
       if (!res.ok) throw new Error(`Download failed: HTTP ${res.status}`);
       fs.writeFileSync(zipFile, Buffer.from(await res.arrayBuffer()));
       this.step(`Downloaded ${(fs.statSync(zipFile).size / 1048576).toFixed(1)} MB`);
+      if (IS_DESKTOP) {
+        if (!desktopInstaller) throw new Error('The desktop app cannot open installers');
+        this.step('Opening the installer. The app closes so the new version can be installed...');
+        await desktopInstaller(zipFile);
+        return;
+      }
       await this.applyZip(zipFile, latest.version);
       fs.rmSync(zipFile, { force: true });
       this.state.restartNeeded = true;
@@ -247,6 +276,7 @@ class Updater {
   }
 
   async rollback(name, busy) {
+    if (IS_DESKTOP) throw new Error('In the desktop app, install an older version by running its installer');
     if (this.state.installing) throw new Error('An update is already running');
     const why = busy();
     if (why) throw new Error(why);
@@ -285,7 +315,8 @@ class Updater {
       currentVersion: currentVersion(),
       repo: s.githubRepo,
       tokenSet: this.hasToken(),
-      launchedByScript: process.env.OTT_LAUNCHER === '1',
+      launchedByScript: process.env.OTT_LAUNCHER === '1' || IS_DESKTOP,
+      desktop: IS_DESKTOP,
       ...this.state,
       progress: this.state.progress.slice(-30),
       backups: this.backups().slice(0, 10),
@@ -316,4 +347,4 @@ function npmInstall() {
   });
 }
 
-module.exports = { Updater, cmpVersion, RESTART_CODE };
+module.exports = { Updater, cmpVersion, RESTART_CODE, setDesktopInstaller };

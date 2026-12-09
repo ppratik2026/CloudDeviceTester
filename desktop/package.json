@@ -1,0 +1,86 @@
+{
+  "name": "ott-tester",
+  "productName": "OTT Tester",
+  "version": "2.0.0",
+  "description": "OTT playback tester: Manual and Auto (bulk) mode, WAF alerts, safe limit finder.",
+  "author": "OTT Tester",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "core": "node build/copy-core.js",
+    "start": "npm run core && electron .",
+    "dist:win": "npm run core && electron-builder --win --x64 --publish never",
+    "dist:linux": "npm run core && electron-builder --linux --publish never",
+    "dist:mac": "npm run core && electron-builder --mac --publish never"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.18",
+    "express": "^4.21.2",
+    "playwright": "^1.49.0"
+  },
+  "devDependencies": {
+    "electron": "^39.8.10",
+    "electron-builder": "^26.18.0"
+  },
+  "homepage": "https://github.com/ppratik2026/CloudDeviceTester",
+  "build": {
+    "appId": "in.ott.tester",
+    "productName": "OTT Tester",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "app-core/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asar": false,
+    "icon": "build/icon.png",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "OTT Tester",
+      "artifactName": "OTT-Tester-Setup-${version}.exe"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "maintainer": "OTT Tester <noreply@example.com>",
+      "artifactName": "OTT-Tester-${version}.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
+      ],
+      "category": "public.app-category.developer-tools",
+      "artifactName": "OTT-Tester-${version}-${arch}.${ext}",
+      "identity": null
+    },
+    "publish": null
+  }
+}

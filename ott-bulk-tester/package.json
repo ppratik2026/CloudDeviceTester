@@ -1,6 +1,6 @@
 {
   "name": "ott-bulk-tester",
-  "version": "1.3.0",
+  "version": "2.0.0",
   "description": "Bulk OTT playback load tester: N parallel isolated browser sessions, each with its own login, playing movies end to end with a live dashboard.",
   "main": "src/server.js",
   "scripts": {

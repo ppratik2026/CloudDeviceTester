@@ -21,6 +21,7 @@
   .stop { background: var(--red); }
   .ghost { background: transparent; color: var(--text); border: 1px solid var(--line); padding: 9px 14px; font-size: 13px; text-decoration: none; border-radius: 8px; }
   label.inline { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; }
+  label.inline input[type=checkbox] { width: auto; }
   label.inline input { width: 70px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px; }
   main { padding: 16px 20px; display: grid; gap: 16px; }
   .banner { padding: 10px 14px; border-radius: 8px; background: #3a1d20; color: #ffb4b6; display: none; }
@@ -59,9 +60,20 @@
   .tabs { display: flex; gap: 4px; padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
   .tabs button { background: none; border: 0; border-bottom: 3px solid transparent; color: var(--muted); padding: 11px 16px; font-size: 14px; font-weight: 600; cursor: pointer; }
   .tabs button.on { color: var(--text); border-bottom-color: var(--blue); }
-  body.mode-manual .auto-only, body.mode-auto .manual-only,
-  body.mode-manual .update-only, body.mode-auto .update-only,
-  body.mode-update .auto-only, body.mode-update .manual-only { display: none !important; }
+  body:not(.mode-manual) .manual-only, body:not(.mode-auto) .auto-only, body:not(.mode-update) .update-only,
+  body:not(.mode-accounts) .accounts-only, body:not(.mode-settings) .settings-only { display: none !important; }
+  body.mode-accounts .run-only, body.mode-settings .run-only { display: none !important; }
+  .acc input { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 5px 7px; }
+  .acc td { padding: 4px 6px; } .acc td.n { color: var(--muted); width: 40px; }
+  .dirty { color: var(--amber); font-weight: 600; }
+  .set h3 { margin: 18px 0 8px; font-size: 14px; color: var(--blue); }
+  .set .f { display: grid; grid-template-columns: 260px 1fr; gap: 6px 16px; align-items: start; padding: 7px 0; border-bottom: 1px solid var(--line); }
+  .set .f label { font-weight: 600; padding-top: 6px; }
+  .set .f small { display: block; color: var(--muted); font-weight: 400; margin-top: 3px; }
+  .set input[type=text], .set input[type=number], .set select, .set textarea { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; font: inherit; }
+  .set textarea { min-height: 70px; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+  .set input[type=checkbox] { width: 18px; height: 18px; margin-top: 7px; }
+  .savebar { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding: 12px 0 2px; display: flex; gap: 10px; align-items: center; }
   .newbadge { background: var(--green); color: #06140c; border-radius: 999px; padding: 1px 8px; font-size: 11px; margin-left: 6px; display: none; }
   .upd input.tok { width: 340px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
   .upd .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
@@ -109,6 +121,8 @@
 <nav class="tabs">
   <button id="tabManual" data-mode="manual">🖐 Manual Mode</button>
   <button id="tabAuto" data-mode="auto">⚙ Auto Mode (bulk)</button>
+  <button id="tabAccounts" data-mode="accounts">👤 Accounts</button>
+  <button id="tabSettings" data-mode="settings">🛠 Settings</button>
   <button id="tabUpdate" data-mode="update">⬆ Update<span class="newbadge" id="newBadge">new</span></button>
 </nav>
 <main>
@@ -128,6 +142,33 @@
   </div>
 
   <div class="tiles manual-only" id="mTiles"></div>
+
+  <div class="card accounts-only">
+    <div class="toolbar" style="flex-wrap:wrap">
+      <h2 style="margin:0;flex:1">👤 Accounts for Auto Mode (one row = one tab = one login) <span id="aCount" style="color:var(--text)"></span> <span id="aDirty" class="dirty"></span></h2>
+      <button class="mini" id="aAdd">+ Add row</button>
+      <label class="mini" style="cursor:pointer">⬆ Import Excel / CSV<input type="file" id="aFile" accept=".xlsx,.csv,.txt" style="display:none"></label>
+      <a class="mini" href="/api/accounts/export" style="text-decoration:none">⬇ Export CSV</a>
+      <label class="inline"><input type="checkbox" id="aShow"> show passwords</label>
+      <button class="mini danger" id="aClear">Delete all</button>
+      <button class="btn start" id="aSave" style="padding:7px 18px">💾 Save</button>
+    </div>
+    <div id="aImport" style="display:none" class="banner"></div>
+    <p class="hint">Excel columns: <b>email</b>, <b>password</b>, <b>otp</b>, <b>movie_url</b> (first row = these names). Empty movie_url = movie from Settings → Movies. Empty otp is fine for manual / API OTP.</p>
+    <div class="tablewrap" style="max-height:65vh">
+      <table class="acc"><thead><tr><th>#</th><th>Email</th><th>Password</th><th>OTP</th><th>Movie URL (optional)</th><th></th></tr></thead><tbody id="aRows"></tbody></table>
+    </div>
+  </div>
+
+  <div class="card settings-only set">
+    <div class="toolbar"><h2 style="margin:0;flex:1">🛠 Settings</h2>
+      <button class="mini" id="sDemo">🎬 Start demo website (practice)</button>
+      <button class="mini" id="sRawBtn">Advanced: edit as JSON</button></div>
+    <p class="hint">Changes apply to the next test you start. Every setting has a short explanation under its name.</p>
+    <div id="sForm"></div>
+    <textarea id="sRaw" style="display:none;min-height:60vh;width:100%"></textarea>
+    <div class="savebar"><button class="btn start" id="sSave">💾 Save settings</button><span id="sMsg"></span></div>
+  </div>
 
   <div class="card update-only upd">
     <h2>⬆ Software update</h2>
@@ -182,7 +223,7 @@
     <div class="result" id="fResult"></div>
   </div>
 
-  <div class="grid">
+  <div class="grid run-only">
     <div class="card">
       <h2>System resources (this machine)</h2>
       <dl>
@@ -236,7 +277,7 @@
     </div>
   </div>
 
-  <div class="card">
+  <div class="card run-only">
     <h2>Live log</h2>
     <pre id="logs"></pre>
   </div>
@@ -464,6 +505,7 @@ function renderUpdate(u) {
   } else if (L && !u.error) {
     html += `<p class="ok">✅ You have the latest version (v${esc(u.currentVersion)}).</p>`;
   }
+  if (u.desktop) html += `<p style="color:var(--muted)">Desktop app: Install downloads the installer for this computer and opens it. The app closes while the new version installs.</p>`;
   if (!u.launchedByScript) html += `<p style="color:var(--amber)">Started without the launcher: after an update, close this window and start the tool again (start-windows.bat or npm start).</p>`;
   if (u.restartNeeded) html += `<p class="big">⏳ Restarting with the new version… this page reloads by itself.</p>`;
   $('uResult').innerHTML = html;
@@ -476,16 +518,191 @@ function renderUpdate(u) {
     : 'No backups yet. One is made automatically before every update.';
 }
 
+// ---------- v2.0: Accounts ----------
+let accLoaded = false, accRows = [], accDirty = false;
+const getJ = url => fetch(url).then(r => r.json());
+async function loadAccounts() {
+  const r = await getJ('/api/accounts');
+  if (!r.ok) return showBanner(r.error);
+  accRows = r.result; accLoaded = true; setDirty(false); drawAccounts();
+}
+function setDirty(d) { accDirty = d; $('aDirty').textContent = d ? '● unsaved changes' : ''; $('aCount').textContent = `(${accRows.length})`; }
+function drawAccounts() {
+  const type = $('aShow').checked ? 'text' : 'password';
+  $('aRows').innerHTML = accRows.map((a, i) => `<tr data-i="${i}"><td class="n">${i + 1}</td>` +
+    ['email', 'password', 'otp', 'movie_url'].map(k => `<td><input data-k="${k}" type="${k === 'password' ? type : 'text'}" value="${esc(a[k])}" ${k === 'movie_url' ? 'placeholder="(from Settings)"' : ''}></td>`).join('') +
+    `<td><button class="mini danger" data-del="${i}">✕</button></td></tr>`).join('') ||
+    '<tr><td colspan="6" style="color:var(--muted);padding:14px">No accounts yet. Press "+ Add row" or "Import Excel / CSV".</td></tr>';
+  setDirty(accDirty);
+}
+$('aRows').addEventListener('input', e => {
+  const tr = e.target.closest('tr'); if (!tr || !e.target.dataset.k) return;
+  accRows[Number(tr.dataset.i)][e.target.dataset.k] = e.target.value; setDirty(true);
+});
+$('aRows').addEventListener('click', e => {
+  if (e.target.dataset.del == null) return;
+  accRows.splice(Number(e.target.dataset.del), 1); setDirty(true); drawAccounts();
+});
+$('aAdd').onclick = () => { accRows.push({ email: '', password: '', otp: '', movie_url: '' }); setDirty(true); drawAccounts();
+  const ins = $('aRows').querySelectorAll('tr:last-child input'); if (ins[0]) ins[0].focus(); };
+$('aShow').onchange = drawAccounts;
+$('aClear').onclick = () => { if (confirm('Delete every account from the list? (Nothing is saved until you press Save.)')) { accRows = []; setDirty(true); drawAccounts(); } };
+$('aSave').onclick = async () => {
+  const r = await uPost('/api/accounts', { rows: accRows });
+  if (!r.ok) return alert(r.error);
+  await loadAccounts(); showBanner('');
+  fetch('/api/info').then(r => r.json()).then(i => { $('ver').textContent = 'v' + i.version + ' · ' + (i.configOk ? `${i.accounts} accounts loaded` : 'config problem'); });
+};
+$('aFile').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  const data = await new Promise(res => { const rd = new FileReader(); rd.onload = () => res(String(rd.result).split(',')[1] || ''); rd.readAsDataURL(f); });
+  const r = await uPost('/api/accounts/import', { name: f.name, data });
+  const box = $('aImport');
+  if (!r.ok) { box.style.display = 'block'; box.textContent = 'Import failed: ' + r.error; return; }
+  const got = r.result;
+  box.style.display = 'block'; box.style.background = '#13261b'; box.style.color = '#c9f2d9';
+  box.innerHTML = `Found <b>${got.length}</b> accounts in ${esc(f.name)}. <button class="mini" id="aRep">Replace the list</button> <button class="mini" id="aApp">Add to the list</button> <button class="mini" id="aCan">Cancel</button>`;
+  $('aRep').onclick = () => { accRows = got; done(); };
+  $('aApp').onclick = () => { accRows = accRows.concat(got); done(); };
+  $('aCan').onclick = () => { box.style.display = 'none'; };
+  function done() { box.style.display = 'none'; setDirty(true); drawAccounts(); }
+};
+window.addEventListener('beforeunload', e => { if (accDirty) { e.preventDefault(); e.returnValue = ''; } });
+
+// ---------- v2.0: Settings ----------
+const FIELDS = [
+  ['Website & login'],
+  ['login.url', 'Login page link', 'text'],
+  ['login.emailSelector', 'Email box (selector)', 'text'],
+  ['login.passwordSelector', 'Password box (selector)', 'text'],
+  ['login.submitSelector', 'Login button (selector)', 'text'],
+  ['login.successSelector', 'Shown after login (selector)', 'text'],
+  ['login.successUrlContains', 'OR: link after login contains', 'text'],
+  ['login.timeoutSec', 'Login timeout (seconds)', 'number'],
+  ['OTP'],
+  ['login.otp.enabled', 'Site asks for an OTP', 'bool'],
+  ['login.otp.mode', 'Where the OTP comes from', 'select', ['fixed', 'api', 'manual']],
+  ['login.otp.inputSelector', 'OTP box (selector)', 'text'],
+  ['login.otp.submitSelector', 'OTP verify button (selector)', 'text'],
+  ['login.otp.apiUrl', 'OTP API link ({email} = account)', 'text'],
+  ['login.otp.apiJsonField', 'OTP field in the API reply', 'text'],
+  ['login.otp.manualTimeoutSec', 'Wait for manual OTP (seconds)', 'number'],
+  ['Movies & player'],
+  ['movies', 'Movie links (one per line)', 'lines'],
+  ['player.videoSelector', 'Video element (selector)', 'text'],
+  ['player.preActions', 'Clicks after the movie page opens (JSON)', 'json'],
+  ['player.checkIntervalSec', 'Check every (seconds)', 'number'],
+  ['player.stallThresholdSec', 'Stuck for (seconds) → reload', 'number'],
+  ['player.maxRecoveries', 'Max reloads per tab', 'number'],
+  ['Auto Mode'],
+  ['run.sessions', 'Tabs to run (0 = all accounts)', 'number'],
+  ['run.launchIntervalMs', 'Gap between new tabs (ms)', 'number'],
+  ['run.sessionsPerBrowser', 'Tabs per Chrome process', 'number'],
+  ['run.maxWatchMinutes', 'Watch minutes per tab (0 = full movie)', 'number'],
+  ['Browser'],
+  ['browser.channel', 'Browser', 'select', ['chrome', 'msedge', 'chromium']],
+  ['browser.headless', 'Hidden windows (headless, no DRM)', 'bool'],
+  ['browser.muted', 'Mute sound (Auto Mode)', 'bool'],
+  ['browser.windowWidth', 'Window width', 'number'],
+  ['browser.windowHeight', 'Window height', 'number'],
+  ['browser.blockImages', 'Do not load images', 'bool'],
+  ['browser.drmCheck', 'Check DRM (Widevine) at start', 'bool'],
+  ['Manual Mode'],
+  ['manual.defaultUrl', 'Default link', 'text'],
+  ['manual.autoResume', 'Never leave the video paused', 'bool'],
+  ['manual.closeOnEnd', 'Close the window when the movie ends', 'bool'],
+  ['manual.minDurationToCloseSec', 'Only close for videos longer than (sec)', 'number'],
+  ['manual.muteAudio', 'Mute sound (Manual Mode)', 'bool'],
+  ['manual.windowWidth', 'Window width', 'number'],
+  ['manual.windowHeight', 'Window height', 'number'],
+  ['WAF & Safe Limit Finder'],
+  ['waf.enabled', 'Watch for WAF blocks', 'bool'],
+  ['waf.hosts', 'Only these domains (one per line, empty = all)', 'lines'],
+  ['waf.retryBackoffSec', 'Wait before retry when blocked (sec)', 'number'],
+  ['finder.step', 'Finder: tabs added per step', 'number'],
+  ['finder.stepWaitSec', 'Finder: watch each step (sec)', 'number'],
+  ['finder.stopAllWhenDone', 'Finder: close all tabs when done', 'bool'],
+  ['Software update'],
+  ['update.githubRepo', 'GitHub repository (owner/name)', 'text'],
+  ['update.checkEveryHours', 'Check for updates every (hours)', 'number'],
+];
+let setLoaded = false, setCfg = null, rawMode = false;
+const getPath = (o, p) => p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
+const setPath = (o, p, v) => { const ks = p.split('.'); let x = o; ks.slice(0, -1).forEach(k => { if (typeof x[k] !== 'object' || x[k] === null) x[k] = {}; x = x[k]; }); x[ks[ks.length - 1]] = v; };
+const noteFor = p => { const ks = p.split('.'); const parent = getPath(setCfg, ks.slice(0, -1).join('.')) || setCfg; return ks.length === 1 ? setCfg[`_${ks[0]}_note`] : parent[`_${ks[ks.length - 1]}_note`]; };
+async function loadSettings() {
+  const r = await getJ('/api/config');
+  if (!r.ok) return showBanner(r.error);
+  setCfg = r.result; setLoaded = true; drawSettings();
+}
+function drawSettings() {
+  let html = '';
+  FIELDS.forEach((f, i) => {
+    if (f.length === 1) { html += `<h3>${esc(f[0])}</h3>`; return; }
+    const [p, label, type, opts] = f; const v = getPath(setCfg, p); const note = noteFor(p);
+    let input;
+    if (type === 'bool') input = `<input type="checkbox" data-p="${p}" data-t="bool" ${v ? 'checked' : ''}>`;
+    else if (type === 'select') input = `<select data-p="${p}" data-t="text">${opts.map(o => `<option ${o === v ? 'selected' : ''}>${o}</option>`).join('')}</select>`;
+    else if (type === 'lines') input = `<textarea data-p="${p}" data-t="lines">${esc((v || []).join('\n'))}</textarea>`;
+    else if (type === 'json') input = `<textarea data-p="${p}" data-t="json" style="min-height:110px">${esc(JSON.stringify(v ?? [], null, 2))}</textarea>`;
+    else input = `<input type="${type}" data-p="${p}" data-t="${type}" value="${esc(v ?? '')}">`;
+    html += `<div class="f"><label>${esc(label)}${note ? `<small>${esc(note)}</small>` : ''}</label><div>${input}</div></div>`;
+  });
+  $('sForm').innerHTML = html;
+}
+function collectSettings() {
+  if (rawMode) return JSON.parse($('sRaw').value);
+  const cfg = JSON.parse(JSON.stringify(setCfg));
+  for (const el of $('sForm').querySelectorAll('[data-p]')) {
+    const p = el.dataset.p, t = el.dataset.t;
+    let v;
+    if (t === 'bool') v = el.checked;
+    else if (t === 'number') { if (el.value.trim() === '' || isNaN(Number(el.value))) throw new Error(`"${p}" must be a number`); v = Number(el.value); }
+    else if (t === 'lines') v = el.value.split('\n').map(x => x.trim()).filter(Boolean);
+    else if (t === 'json') { try { v = JSON.parse(el.value); } catch (e) { throw new Error(`"${p}" is not valid JSON: ${e.message}`); } }
+    else v = el.value.trim();
+    setPath(cfg, p, v);
+  }
+  return cfg;
+}
+$('sSave').onclick = async () => {
+  let cfg;
+  try { cfg = collectSettings(); } catch (e) { $('sMsg').innerHTML = `<span class="bad">⚠ ${esc(e.message)}</span>`; return; }
+  const r = await uPost('/api/config', { config: cfg });
+  if (!r.ok) { $('sMsg').innerHTML = `<span class="bad">⚠ ${esc(r.error)}</span>`; return; }
+  setCfg = cfg; $('sMsg').innerHTML = `<span class="ok">✓ Saved ${new Date().toLocaleTimeString()}</span>`;
+  if (rawMode) drawSettings();
+};
+$('sRawBtn').onclick = () => {
+  try {
+    if (!rawMode) { setCfg = collectSettings(); $('sRaw').value = JSON.stringify(setCfg, null, 2); }
+    else { setCfg = JSON.parse($('sRaw').value); drawSettings(); }
+  } catch (e) { $('sMsg').innerHTML = `<span class="bad">⚠ ${esc(e.message)}</span>`; return; }
+  rawMode = !rawMode;
+  $('sRaw').style.display = rawMode ? '' : 'none'; $('sForm').style.display = rawMode ? 'none' : '';
+  $('sRawBtn').textContent = rawMode ? 'Back to the form' : 'Advanced: edit as JSON';
+};
+$('sDemo').onclick = async () => {
+  const r = await uPost('/api/demo/start');
+  if (!r.ok) return alert(r.error);
+  $('mUrl').value = r.result; localStorage.setItem('ottManualUrl', r.result);
+  alert('Demo website is running: ' + r.result + '\nPassword: Pass@123   OTP: 123456\nGo to Manual Mode and press +.');
+};
+
 // ---------- Mode tabs ----------
+const MODES = ['manual', 'auto', 'accounts', 'settings', 'update'];
 function setMode(m) {
-  for (const x of ['manual', 'auto', 'update']) {
+  if (m === 'accounts' && !accLoaded) loadAccounts();
+  if (m === 'settings' && !setLoaded) loadSettings();
+  for (const x of MODES) {
     document.body.classList.toggle('mode-' + x, m === x);
     $('tab' + x[0].toUpperCase() + x.slice(1)).classList.toggle('on', m === x);
   }
   localStorage.setItem('ottMode', m);
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
-setMode(['manual', 'auto', 'update'].includes(localStorage.getItem('ottMode')) ? localStorage.getItem('ottMode') : 'manual');
+setMode(MODES.includes(localStorage.getItem('ottMode')) ? localStorage.getItem('ottMode') : 'manual');
 
 // ---------- Manual Mode ----------
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json());

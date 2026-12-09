@@ -5,8 +5,8 @@
 // page / network / player errors are collected for the dashboard and report.
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright');
-const { ROOT, loadConfig } = require('./config');
+const { launchBrowser } = require('./browser');
+const { DATA, loadConfig } = require('./config');
 const { KEEP_VISIBLE_SCRIPT, fmt } = require('./session');
 const { waf } = require('./waf');
 
@@ -106,7 +106,7 @@ class ManualRunner {
     if (b.channel && b.channel !== 'chromium') opts.channel = b.channel;
     if (b.executablePath) opts.executablePath = b.executablePath;
     this.log(`[manual] launching browser #${no + 1} (${b.channel || 'chromium'})`);
-    const p = chromium.launch(opts);
+    const p = launchBrowser(opts, this.log);
     this.browsers[no] = p;
     try { return await p; } catch (e) { this.browsers[no] = null; throw e; }
   }
@@ -117,7 +117,7 @@ class ManualRunner {
     if (!/^https?:\/\//i.test(url)) throw new Error('Enter a full link starting with http:// or https://');
     if (!this.reportDir) {
       const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-      this.reportDir = path.join(ROOT, 'results', `manual-${stamp}`);
+      this.reportDir = path.join(DATA, 'results', `manual-${stamp}`);
       fs.mkdirSync(this.reportDir, { recursive: true });
     }
     const id = this.nextId++;
@@ -342,7 +342,7 @@ class ManualRunner {
     return {
       defaultUrl: s.defaultUrl || '',
       autoResume: s.autoResume, closeOnEnd: s.closeOnEnd,
-      reportDir: this.reportDir ? path.relative(ROOT, this.reportDir) : '',
+      reportDir: this.reportDir ? path.relative(DATA, this.reportDir) : '',
       totals: {
         windows: list.length,
         open: list.filter(w => !['finished', 'closed'].includes(w.status)).length,

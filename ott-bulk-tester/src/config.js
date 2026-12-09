@@ -3,8 +3,11 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
+// Where config.json, accounts.csv and results live. Same as ROOT for the zip version;
+// the desktop app (v2.0) points it at the user's app-data folder.
+const DATA = process.env.OTT_DATA_DIR ? path.resolve(process.env.OTT_DATA_DIR) : ROOT;
 
-function loadConfig(file = process.env.OTT_CONFIG || path.join(ROOT, 'config.json')) {
+function loadConfig(file = process.env.OTT_CONFIG || path.join(DATA, 'config.json')) {
   const raw = fs.readFileSync(file, 'utf8');
   const cfg = JSON.parse(raw);
   cfg._file = file;
@@ -36,7 +39,7 @@ function parseCsv(text) {
 }
 
 function loadAccounts(cfg) {
-  const file = path.isAbsolute(cfg.accountsFile) ? cfg.accountsFile : path.join(ROOT, cfg.accountsFile);
+  const file = path.isAbsolute(cfg.accountsFile) ? cfg.accountsFile : path.join(DATA, cfg.accountsFile);
   const rows = parseCsv(fs.readFileSync(file, 'utf8').replace(/^﻿/, ''));
   if (rows.length < 2) throw new Error(`No accounts found in ${file}`);
   const header = rows[0].map(h => h.trim().toLowerCase());
@@ -59,4 +62,4 @@ function loadAccounts(cfg) {
   return accounts;
 }
 
-module.exports = { ROOT, loadConfig, loadAccounts, parseCsv };
+module.exports = { ROOT, DATA, loadConfig, loadAccounts, parseCsv };

@@ -1,8 +1,8 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright');
-const { ROOT, loadConfig, loadAccounts } = require('./config');
+const { launchBrowser } = require('./browser');
+const { DATA, loadConfig, loadAccounts } = require('./config');
 const { Session, fmt } = require('./session');
 const { cancelAllManual, sleep } = require('./otp');
 const sysmon = require('./sysmon');
@@ -65,7 +65,7 @@ class Runner {
     this.startedAt = Date.now();
     this.baselineRamGB = sysmon.sample().ramUsedGB;
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    this.runDir = path.join(ROOT, 'results', `run-${stamp}`);
+    this.runDir = path.join(DATA, 'results', `run-${stamp}`);
     fs.mkdirSync(path.join(this.runDir, 'screenshots'), { recursive: true });
 
     const ctx = { log: m => this.log(m), runDir: this.runDir };
@@ -100,7 +100,7 @@ class Runner {
     if (b.channel && b.channel !== 'chromium') opts.channel = b.channel;
     if (b.executablePath) opts.executablePath = b.executablePath;
     this.log(`Launching browser #${no + 1} (${b.channel || 'chromium'})`);
-    const promise = chromium.launch(opts);
+    const promise = launchBrowser(opts, m => this.log(m));
     this.browsers[no] = promise;
     const browser = await promise;
     if (this.stopRequested) { await browser.close().catch(() => {}); throw new Error('Stopped'); }
@@ -289,7 +289,7 @@ class Runner {
     this.writeFinderReport();
     this.running = false;
     this.stopping = false;
-    this.log(`Test ended. Report: ${path.relative(ROOT, this.runDir)}${path.sep}report.csv`);
+    this.log(`Test ended. Report: ${path.relative(DATA, this.runDir)}${path.sep}report.csv`);
   }
 
   writeReport() {
@@ -327,7 +327,7 @@ class Runner {
       finishedAt: this.finishedAt,
       fatal: this.fatal,
       warnings: this.warnings,
-      runDir: this.runDir ? path.relative(ROOT, this.runDir) : '',
+      runDir: this.runDir ? path.relative(DATA, this.runDir) : '',
       setup: cfg ? {
         browser: cfg.browser.channel, headless: !!cfg.browser.headless,
         otpMode: cfg.login.otp && cfg.login.otp.enabled ? cfg.login.otp.mode : 'off',

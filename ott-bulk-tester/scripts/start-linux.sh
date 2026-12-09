@@ -6,7 +6,7 @@ if [ ! -d node_modules ]; then
   npx playwright install --with-deps chrome
 fi
 if [ -z "$DISPLAY" ] && command -v xvfb-run >/dev/null; then
-  exec xvfb-run -a -s "-screen 0 1920x1080x24" node src/server.js
+  exec xvfb-run -a -s "-screen 0 1920x1080x24" node scripts/launch.js
 else
-  exec node src/server.js
+  exec node scripts/launch.js
 fi

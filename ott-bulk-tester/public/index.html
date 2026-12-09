@@ -59,7 +59,15 @@
   .tabs { display: flex; gap: 4px; padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
   .tabs button { background: none; border: 0; border-bottom: 3px solid transparent; color: var(--muted); padding: 11px 16px; font-size: 14px; font-weight: 600; cursor: pointer; }
   .tabs button.on { color: var(--text); border-bottom-color: var(--blue); }
-  body.mode-manual .auto-only, body.mode-auto .manual-only { display: none !important; }
+  body.mode-manual .auto-only, body.mode-auto .manual-only,
+  body.mode-manual .update-only, body.mode-auto .update-only,
+  body.mode-update .auto-only, body.mode-update .manual-only { display: none !important; }
+  .newbadge { background: var(--green); color: #06140c; border-radius: 999px; padding: 1px 8px; font-size: 11px; margin-left: 6px; display: none; }
+  .upd input.tok { width: 340px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 8px; }
+  .upd .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  .upd pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; white-space: pre-wrap; font: 12px/1.5 ui-monospace, Consolas, monospace; max-height: 220px; overflow: auto; margin: 8px 0 0; }
+  .upd .big { font-size: 16px; font-weight: 600; }
+  .ok { color: var(--green); } .bad { color: var(--red); }
   .addbar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
   .addbar input.url { flex: 1; min-width: 280px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; font-size: 14px; }
   .plus { background: var(--blue); width: 52px; height: 44px; font-size: 26px; line-height: 1; padding: 0; }
@@ -101,6 +109,7 @@
 <nav class="tabs">
   <button id="tabManual" data-mode="manual">🖐 Manual Mode</button>
   <button id="tabAuto" data-mode="auto">⚙ Auto Mode (bulk)</button>
+  <button id="tabUpdate" data-mode="update">⬆ Update<span class="newbadge" id="newBadge">new</span></button>
 </nav>
 <main>
   <div class="banner" id="banner"></div>
@@ -119,6 +128,26 @@
   </div>
 
   <div class="tiles manual-only" id="mTiles"></div>
+
+  <div class="card update-only upd">
+    <h2>⬆ Software update</h2>
+    <div class="row"><span class="big">Installed version: <span id="uCur">–</span></span><span style="color:var(--muted)">Updates come from GitHub: <span id="uRepo">–</span></span></div>
+    <div class="row">
+      <span>GitHub token: <b id="uTok">–</b></span>
+      <input class="tok" id="uTokIn" type="password" placeholder="paste token (github_pat_… or ghp_…)" autocomplete="off">
+      <button class="mini" id="uTokSave">Save token</button>
+      <button class="mini danger" id="uTokDel">Remove</button>
+    </div>
+    <p class="hint">Your repository is private, so the tool needs a <b>read-only</b> token, once. GitHub → Settings → Developer settings → Fine-grained tokens → Generate: Repository access = only <span id="uRepo2"></span>, Permissions → Contents = <b>Read-only</b>. The token stays only on this computer (file <code>.update-token</code>), never in reports, zips or backups.</p>
+    <div class="row">
+      <button class="btn start" id="uCheck">🔄 Check for updates</button>
+      <span id="uLast" style="color:var(--muted)"></span>
+    </div>
+    <div id="uResult"></div>
+    <pre id="uProg" style="display:none"></pre>
+    <h2 style="margin-top:18px">Backups (for rollback)</h2>
+    <div id="uBackups" style="color:var(--muted)">No backups yet. One is made automatically before every update.</div>
+  </div>
 
   <div class="card manual-only">
     <h2>Manual windows</h2>
@@ -387,16 +416,76 @@ function renderFinder(d) {
   } else r.style.display = 'none';
 }
 
+// ---------- v1.3: Software update ----------
+const uPost = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json());
+let firstVersion = null, lastU = null;
+$('uTokSave').onclick = async () => {
+  const r = await uPost('/api/update/token', { token: $('uTokIn').value });
+  $('uTokIn').value = '';
+  if (!r.ok) alert(r.error);
+};
+$('uTokDel').onclick = async () => { if (confirm('Remove the saved GitHub token from this computer?')) await uPost('/api/update/token', { token: '' }); };
+$('uCheck').onclick = async () => {
+  $('uCheck').disabled = true;
+  const r = await uPost('/api/update/check');
+  $('uCheck').disabled = false;
+  if (!r.ok) showBanner('Update check: ' + r.error); else showBanner('');
+};
+window.uInstall = async () => {
+  if (!confirm(`Install v${lastU.latest.version}? A backup of v${lastU.currentVersion} is made first, and the tool restarts.`)) return;
+  const r = await uPost('/api/update/install');
+  if (!r.ok) alert(r.error);
+};
+window.uRollback = async name => {
+  if (!confirm('Go back to this version? The tool restarts.')) return;
+  const r = await uPost('/api/update/rollback', { name });
+  if (!r.ok) alert(r.error);
+};
+
+function renderUpdate(u) {
+  if (!u) return;
+  lastU = u;
+  if (firstVersion && firstVersion !== u.currentVersion) { location.reload(); return; }
+  firstVersion = u.currentVersion;
+  $('uCur').textContent = 'v' + u.currentVersion;
+  $('uRepo').textContent = u.repo || '(not set in config.json)';
+  $('uRepo2').textContent = u.repo || '';
+  $('uTok').innerHTML = u.tokenSet ? '<span class="ok">saved ✓</span>' : '<span class="bad">not set</span>';
+  $('uLast').textContent = u.checking ? 'Checking…' : (u.lastCheckAt ? 'Last checked ' + new Date(u.lastCheckAt).toLocaleTimeString() : '');
+  const L = u.latest;
+  $('newBadge').style.display = L && L.newer ? 'inline-block' : 'none';
+  let html = '';
+  if (u.error) html += `<p class="bad">⚠ ${esc(u.error)}</p>`;
+  if (L && L.newer) {
+    html += `<p class="big ok">🎉 New version available: v${esc(L.version)} <span style="color:var(--muted);font-weight:400;font-size:13px">(${L.publishedAt ? new Date(L.publishedAt).toLocaleDateString() : ''}${L.assetSize ? ', ' + (L.assetSize / 1048576).toFixed(1) + ' MB' : ''})</span></p>` +
+      (L.notes ? `<pre>${esc(L.notes)}</pre>` : '') +
+      `<div class="row"><button class="btn start" onclick="uInstall()" ${u.installing ? 'disabled' : ''}>⬇ Install v${esc(L.version)}</button>` +
+      `<span style="color:var(--muted)">Your config.json, accounts.csv and results are kept.</span></div>`;
+  } else if (L && !u.error) {
+    html += `<p class="ok">✅ You have the latest version (v${esc(u.currentVersion)}).</p>`;
+  }
+  if (!u.launchedByScript) html += `<p style="color:var(--amber)">Started without the launcher: after an update, close this window and start the tool again (start-windows.bat or npm start).</p>`;
+  if (u.restartNeeded) html += `<p class="big">⏳ Restarting with the new version… this page reloads by itself.</p>`;
+  $('uResult').innerHTML = html;
+  $('uProg').style.display = u.progress.length ? '' : 'none';
+  $('uProg').textContent = u.progress.join('\n');
+  $('uBackups').innerHTML = u.backups.length
+    ? '<table><thead><tr><th>Backup</th><th>Version</th><th></th></tr></thead><tbody>' +
+      u.backups.map(b => `<tr><td>${esc(b.name)}</td><td>v${esc(b.version)}</td><td><button class="mini" onclick="uRollback('${esc(b.name)}')" ${u.installing ? 'disabled' : ''}>↩ Roll back to this</button></td></tr>`).join('') +
+      '</tbody></table>'
+    : 'No backups yet. One is made automatically before every update.';
+}
+
 // ---------- Mode tabs ----------
 function setMode(m) {
-  document.body.classList.toggle('mode-manual', m === 'manual');
-  document.body.classList.toggle('mode-auto', m === 'auto');
-  $('tabManual').classList.toggle('on', m === 'manual');
-  $('tabAuto').classList.toggle('on', m === 'auto');
+  for (const x of ['manual', 'auto', 'update']) {
+    document.body.classList.toggle('mode-' + x, m === x);
+    $('tab' + x[0].toUpperCase() + x.slice(1)).classList.toggle('on', m === x);
+  }
   localStorage.setItem('ottMode', m);
 }
 document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
-setMode(localStorage.getItem('ottMode') || 'manual');
+setMode(['manual', 'auto', 'update'].includes(localStorage.getItem('ottMode')) ? localStorage.getItem('ottMode') : 'manual');
 
 // ---------- Manual Mode ----------
 const post = (url, body) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.json());
@@ -457,7 +546,7 @@ function renderManual(m) {
 
 function connect() {
   const es = new EventSource('/api/stream');
-  es.onmessage = e => { const d = JSON.parse(e.data); render(d); renderManual(d.manual); renderWaf(d); renderFinder(d); };
+  es.onmessage = e => { const d = JSON.parse(e.data); render(d); renderManual(d.manual); renderWaf(d); renderFinder(d); renderUpdate(d.update); };
   es.onerror = () => { es.close(); setTimeout(connect, 2000); };
 }
 connect();

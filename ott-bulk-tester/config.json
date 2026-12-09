@@ -1,5 +1,5 @@
 {
-  "_comment": "OTT Bulk Tester v1.2 config. Selectors are CSS selectors from YOUR website. Keys starting with _ are notes only.",
+  "_comment": "OTT Bulk Tester v1.3 config. Selectors are CSS selectors from YOUR website. Keys starting with _ are notes only.",
 
   "dashboardPort": 8080,
   "_dashboardHost_note": "127.0.0.1 = only this computer can open the dashboard. On a cloud server keep it and use an SSH tunnel.",
@@ -89,6 +89,14 @@
     "_retryBackoffSec_note": "Auto mode: wait this long before reloading a tab that the WAF is blocking (reloading sooner makes the block last longer).",
     "retryBackoffSec": 60,
     "publicIpUrl": "https://api.ipify.org?format=json"
+  },
+
+  "update": {
+    "_note": "v1.3 Software Update: new versions come from the Releases of this GitHub repository. A private repository needs a read-only token, saved from the dashboard (Update tab).",
+    "githubRepo": "ppratik2026/CloudDeviceTester",
+    "assetPrefix": "ott-bulk-tester-v",
+    "checkOnStart": true,
+    "checkEveryHours": 6
   },
 
   "finder": {

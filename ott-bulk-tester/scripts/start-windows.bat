@@ -6,5 +6,5 @@ if not exist node_modules (
   call npx playwright install chrome
 )
 start "" http://localhost:8080
-node src\server.js
+node scripts\launch.js
 pause

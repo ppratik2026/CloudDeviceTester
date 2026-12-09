@@ -1,9 +1,11 @@
-# OTT Bulk Tester (v1.2)
+# OTT Bulk Tester (v1.3)
 
 Aapki OTT website ko test karne ka tool. Isme **2 modes** hain:
 
 - **🖐 Manual Mode (v1.1 mein naya):** dashboard mein link daalkar **➕** dabayein. Har click par ek nayi alag window khulti hai. Login, OTP aur movie, sab aap khud karte hain. Tool sirf dhyan rakhta hai ki Play dabane ke baad movie kabhi hold na ho, aur movie khatam hote hi window band ho jaaye.
 - **⚙ Auto Mode (bulk):** tool khud 100 tak sessions mein login karke movie chalata hai (neeche details).
+
+v1.3 mein **⬆ Update** tab joda gaya hai: naya version GitHub se ek click mein install hota hai (neeche section dekhein).
 
 v1.2 mein dono modes ke liye **🚫 WAF Blocked alert** aur Auto Mode mein **🔍 Safe Limit Finder** jode gaye hain (neeche section dekhein).
 
@@ -83,6 +85,64 @@ Demo site par try karne ke liye nakli WAF ke saath chalayein:
 - Windows: `set MOCK_WAF_LIMIT=100 && npm run mock`
 
 Isse demo site 30 sec mein 100 se zyada requests par 403 deti hai.
+
+---
+
+## ⬆ Software Update (v1.3)
+
+Dashboard ke **⬆ Update** tab se naya version ek click mein install hota hai. Updates aapki GitHub repository ke **Releases** se aate hain.
+
+### Ek baar ka setup: GitHub token
+
+Repository private hai, isliye tool ko ek **read-only token** chahiye:
+
+1. GitHub → **Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**
+2. **Repository access:** *Only select repositories* → apni repository chunein
+3. **Permissions → Repository permissions → Contents:** **Read-only**. Baaki sab "No access" rehne dein.
+4. Expiry apni marzi se rakhein (jaise 1 saal), aur token copy karein.
+5. Dashboard → **⬆ Update** tab → token paste karein → **Save token**.
+
+Token sirf aapke computer par `.update-token` file mein rehta hai. Ye zip, backup ya report mein kabhi nahi jaata.
+
+### Update kaise karein
+
+1. **⬆ Update** tab → **🔄 Check for updates**. Tool start hote waqt aur har 6 ghante mein khud bhi check karta hai; naya version ho to tab par hari **new** badge dikhti hai.
+2. Naya version ho to uske notes dikhenge. **⬇ Install vX.Y.Z** dabayein.
+3. Tool khud:
+   - zip download karega aur check karega ki sahi package hai
+   - purane version ka **backup** `backups/` mein banayega
+   - naya version install karega
+   - zaroorat ho to `npm install` chalayega
+   - **restart** hoga
+4. Page apne aap reload hoga, aur naya version dikhega.
+
+**Aapka data safe rehta hai:**
+- `config.json`: aapki saari settings rehti hain, sirf nayi settings jud jaati hain
+- `accounts.csv`
+- `results/`: purani reports
+- GitHub token
+
+**Rules:**
+- Update se pehle Auto test **Stop** karein aur Manual windows **Close** karein. Tool khud bhi rok dega.
+- Kuch bhi galat hua to tool purana version wapas laga deta hai.
+
+### Rollback (purana version wapas)
+
+**⬆ Update** tab ke neeche **Backups** list mein **↩ Roll back to this** dabayein. Tool wo version wapas lagakar restart ho jaata hai.
+
+> Restart apne aap tabhi hota hai jab tool `start-windows.bat`, `start-linux.sh` ya `npm start` se chalaya gaya ho. Aap `node src/server.js` se chala rahe hain, to update ke baad tool khud dobara start karna hoga.
+
+### Naya version publish karna (developer ke liye)
+
+1. `package.json` mein version badhayein (jaise `1.3.1`).
+2. Zip banayein jiska naam `ott-bulk-tester-v1.3.1.zip` ho, aur andar `ott-bulk-tester/` folder ho.
+3. GitHub → repository → **Releases → Draft a new release**:
+   - Tag: `v1.3.1`
+   - Notes: kya badla
+   - Zip ko asset ke roop mein attach karein
+   - **Publish**
+
+Sabhi PCs par dashboard us version ko "new version available" dikhayega.
 
 ---
 
@@ -281,6 +341,8 @@ ott-bulk-tester/
   src/session.js     one tab: login → OTP → movie → keep playing → recover
   src/manual.js      Manual Mode: + windows, keep playing, close at end, error capture
   src/waf.js         WAF block detection and requests-per-minute counter (v1.2)
+  src/updater.js     software update from GitHub Releases, backup, rollback (v1.3)
+  scripts/launch.js  starts the tool and restarts it after an update (v1.3)
   src/otp.js         fixed / api / manual OTP
   src/sysmon.js      CPU / RAM monitor
   public/index.html  dashboard
@@ -291,6 +353,7 @@ ott-bulk-tester/
 
 ## Version history
 
+- **v1.3**: Software Update tab: GitHub Releases se check aur install, backup, rollback, settings merge, auto-restart (naya launcher `scripts/launch.js`). v1.2 ke sab features waise hi hain.
 - **v1.2**: WAF Blocked alert (Auto + Manual), Requests/min per IP, Public IP button, Auto Mode mein WAF backoff, Safe Limit Finder, demo site mein nakli WAF. v1.1 ke sab features waise hi hain.
 - **v1.1**: Manual Mode jodha gaya:
   - link box + ➕ button, har click par nayi alag window

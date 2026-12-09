@@ -7,10 +7,19 @@ const { Runner } = require('./runner');
 const { submitManualOtp } = require('./otp');
 const { ManualRunner } = require('./manual');
 const { waf } = require('./waf');
+const { Updater } = require('./updater');
 
 const VERSION = require('../package.json').version;
 const runner = new Runner();
 const manual = new ManualRunner(m => runner.log(m));
+const updater = new Updater(m => runner.log(m));
+// An update must not replace files under a running test.
+const busy = () => {
+  if (runner.running) return 'Stop the Auto Mode test first, then update.';
+  if (manual.snapshot().totals.open > 0) return 'Close all Manual Mode windows first, then update.';
+  return '';
+};
+
 // One log line per tab per minute when the WAF blocks it (not one per request).
 waf.onHit = (record, info, label) => {
   const now = Date.now();
@@ -67,6 +76,16 @@ app.post('/api/public-ip', async (req, res) => {
   catch (e) { res.json({ ok: false, error: 'Could not look up the public IP: ' + String(e.message || e).split('\n')[0] }); }
 });
 
+// ---- Software Update (v1.3) ----
+const updAction = fn => async (req, res) => {
+  try { res.json({ ok: true, result: await fn(req.body || {}) }); }
+  catch (e) { res.json({ ok: false, error: String(e.message || e).split('\n')[0] }); }
+};
+app.post('/api/update/token', updAction(b => { updater.saveToken(b.token); return updater.hasToken(); }));
+app.post('/api/update/check', updAction(() => updater.check()));
+app.post('/api/update/install', updAction(() => updater.install(busy)));
+app.post('/api/update/rollback', updAction(b => updater.rollback(b.name, busy)));
+
 // ---- Manual Mode (v1.1) ----
 const manualAction = fn => async (req, res) => {
   try { res.json({ ok: true, result: await fn(req.body || {}) }); }
@@ -92,7 +111,7 @@ app.get('/api/stream', (req, res) => {
   const send = () => {
     const snap = runner.snapshot();
     snap.system.browsers += manual.browsers.filter(Boolean).length;
-    res.write(`data: ${JSON.stringify({ ...snap, manual: manual.snapshot(), waf: waf.summary() })}\n\n`);
+    res.write(`data: ${JSON.stringify({ ...snap, manual: manual.snapshot(), waf: waf.summary(), update: updater.snapshot() })}\n\n`);
   };
   send();
   const t = setInterval(send, 1000);
@@ -103,6 +122,7 @@ let cfg = {};
 try { cfg = loadConfig(); } catch (e) { console.error(`config.json problem: ${e.message}`); }
 const port = Number(process.env.PORT || cfg.dashboardPort || 8080);
 const host = process.env.HOST || cfg.dashboardHost || '127.0.0.1';
+updater.startAutoCheck();
 app.listen(port, host, () => {
   console.log(`OTT Bulk Tester v${VERSION} dashboard: http://${host === '0.0.0.0' ? 'localhost' : host}:${port}`);
 });

@@ -37,7 +37,7 @@ app.get('/api/info', (req, res) => {
   try {
     const cfg = loadConfig();
     const accounts = loadAccounts(cfg);
-    res.json({ version: VERSION, accounts: accounts.length, configOk: true });
+    res.json({ version: VERSION, accounts: accounts.length, configOk: true, ramFix: require('./browser').netPatchActive() });
   } catch (e) {
     res.json({ version: VERSION, accounts: 0, configOk: false, error: e.message });
   }
@@ -84,6 +84,14 @@ const dataAction = fn => async (req, res) => {
 };
 app.get('/api/config', dataAction(() => datafiles.readConfigRaw()));
 app.post('/api/config', dataAction(b => datafiles.writeConfig(b.config)));
+// v2.1: Lite mode on/off switch from the Manual Mode screen. Applies to browsers opened after it.
+app.post('/api/lite', dataAction(b => {
+  const cfg = datafiles.readConfigRaw();
+  cfg.lite = { ...(cfg.lite || {}), enabled: !!b.enabled };
+  datafiles.writeConfig(cfg);
+  runner.log(`Lite mode ${b.enabled ? 'ON' : 'OFF'} (used by windows/tabs opened from now on)`);
+  return cfg.lite.enabled;
+}));
 app.get('/api/accounts', dataAction(() => datafiles.readAccounts()));
 app.post('/api/accounts', dataAction(b => {
   if (runner.running) throw new Error('Stop the Auto Mode test first, then save accounts.');
@@ -147,7 +155,7 @@ let cfg = {};
 try { cfg = loadConfig(); } catch (e) { console.error(`config.json problem: ${e.message}`); }
 const port = Number(process.env.PORT || cfg.dashboardPort || 8080);
 const host = process.env.HOST || cfg.dashboardHost || '127.0.0.1';
-updater.startAutoCheck();
+updater.startAutoCheck(busy);
 const server = app.listen(port, host, () => {
   const p = server.address().port;
   console.log(`OTT Bulk Tester v${VERSION} dashboard: http://${host === '0.0.0.0' ? 'localhost' : host}:${p}`);

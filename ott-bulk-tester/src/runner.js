@@ -1,7 +1,8 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
-const { launchBrowser } = require('./browser');
+const { launchBrowser, withLiteArgs } = require('./browser');
+const { liteSettings, freeRamMB } = require('./lite');
 const { DATA, loadConfig, loadAccounts } = require('./config');
 const { Session, fmt } = require('./session');
 const { cancelAllManual, sleep } = require('./otp');
@@ -88,7 +89,8 @@ class Runner {
   async getBrowser(no) {
     if (this.browsers[no]) return this.browsers[no];
     const b = this.cfg.browser;
-    const args = [...CHROME_ARGS, `--window-size=${b.windowWidth || 640},${(b.windowHeight || 360) + 90}`];
+    const lite = liteSettings(this.cfg).enabled;
+    const args = withLiteArgs([...CHROME_ARGS, `--window-size=${b.windowWidth || 640},${(b.windowHeight || 360) + 90}`], lite);
     if (b.muted !== false) args.push('--mute-audio');
     if (process.platform === 'linux' && process.getuid && process.getuid() === 0) args.push('--no-sandbox');
     const opts = {
@@ -99,7 +101,7 @@ class Runner {
     };
     if (b.channel && b.channel !== 'chromium') opts.channel = b.channel;
     if (b.executablePath) opts.executablePath = b.executablePath;
-    this.log(`Launching browser #${no + 1} (${b.channel || 'chromium'})`);
+    this.log(`Launching browser #${no + 1} (${b.channel || 'chromium'}${lite ? ', Lite mode' : ''})`);
     const promise = launchBrowser(opts, m => this.log(m));
     this.browsers[no] = promise;
     const browser = await promise;
@@ -147,6 +149,8 @@ class Runner {
     const runs = [];
     for (let i = 0; i < this.sessions.length; i++) {
       if (this.stopRequested) break;
+      await this.waitForRam(i);
+      if (this.stopRequested) break;
       const no = Math.floor(i / per);
       const browser = await this.getBrowser(no);
       if (this.stopRequested) break;
@@ -158,6 +162,21 @@ class Runner {
       this.log('All sessions have ended');
       await this.finish();
     }
+  }
+
+  // v2.1 RAM guard: when the PC is nearly out of memory, wait before the next tab
+  // (a tab opened then would make every tab hang). Tabs that end free RAM again.
+  async waitForRam(i) {
+    const min = liteSettings(this.cfg).minFreeRamMB;
+    if (!min || i === 0) return;
+    let told = false;
+    while (!this.stopRequested && freeRamMB() < min) {
+      if (!told) { this.log(`RAM almost full (${freeRamMB()} MB free): waiting before tab #${i + 1}. ${i} tabs are running.`); told = true; }
+      this.ramWaiting = true;
+      await sleep(5000);
+    }
+    this.ramWaiting = false;
+    if (told && !this.stopRequested) this.log(`RAM free again (${freeRamMB()} MB), opening tab #${i + 1}`);
   }
 
   // ---- v1.2 Safe Limit Finder ----
@@ -334,11 +353,13 @@ class Runner {
         sessionsPerBrowser: cfg.run.sessionsPerBrowser, launchIntervalMs: cfg.run.launchIntervalMs,
         maxWatchMinutes: cfg.run.maxWatchMinutes, movies: [...new Set(sessions.map(s => s.movieUrl))].length || (cfg.movies || []).length,
         loginUrl: cfg.login.url,
+        lite: liteSettings(cfg).enabled, maxVideoKbps: liteSettings(cfg).maxVideoKbps,
       } : null,
       system: {
         ...sys,
         browsers: this.browsers.length,
         nodeRamMB: Math.round(process.memoryUsage().rss / 1048576),
+        ramWaiting: !!this.ramWaiting,
         ramPerSessionMB: active && this.baselineRamGB != null
           ? Math.max(0, Math.round(((sys.ramUsedGB - this.baselineRamGB) * 1024) / active)) : null,
         mbps: +this.mbps.toFixed(1),

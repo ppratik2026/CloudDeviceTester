@@ -5,7 +5,8 @@
 // page / network / player errors are collected for the dashboard and report.
 const fs = require('fs');
 const path = require('path');
-const { launchBrowser } = require('./browser');
+const { launchBrowser, withLiteArgs, NET_BUFFER } = require('./browser');
+const { liteSettings, applyCap, maybeRaise, freeRamMB, RamEstimator } = require('./lite');
 const { DATA, loadConfig } = require('./config');
 const { KEEP_VISIBLE_SCRIPT, fmt } = require('./session');
 const { waf } = require('./waf');
@@ -68,6 +69,7 @@ class ManualRunner {
     this.nextId = 1;
     this.timer = null;
     this.reportDir = null;
+    this.ram = new RamEstimator();
   }
 
   settings() {
@@ -84,6 +86,7 @@ class ManualRunner {
       windowHeight: m.windowHeight || 650,
       windowsPerBrowser: m.windowsPerBrowser || (cfg.run && cfg.run.sessionsPerBrowser) || 10,
       checkIntervalSec: m.checkIntervalSec || 2,
+      lite: liteSettings(cfg),
     };
   }
 
@@ -95,7 +98,7 @@ class ManualRunner {
       if (b.isConnected()) return b;
     }
     const b = s.cfg.browser || {};
-    const args = [...ARGS, `--window-size=${s.windowWidth},${s.windowHeight}`];
+    const args = withLiteArgs([...ARGS, `--window-size=${s.windowWidth},${s.windowHeight}`], s.lite.enabled);
     if (s.muteAudio) args.push('--mute-audio');
     if (process.platform === 'linux' && process.getuid && process.getuid() === 0) args.push('--no-sandbox');
     const opts = {
@@ -105,7 +108,7 @@ class ManualRunner {
     };
     if (b.channel && b.channel !== 'chromium') opts.channel = b.channel;
     if (b.executablePath) opts.executablePath = b.executablePath;
-    this.log(`[manual] launching browser #${no + 1} (${b.channel || 'chromium'})`);
+    this.log(`[manual] launching browser #${no + 1} (${b.channel || 'chromium'}${s.lite.enabled ? ', Lite mode' : ''})`);
     const p = launchBrowser(opts, this.log);
     this.browsers[no] = p;
     try { return await p; } catch (e) { this.browsers[no] = null; throw e; }
@@ -120,6 +123,12 @@ class ManualRunner {
       this.reportDir = path.join(DATA, 'results', `manual-${stamp}`);
       fs.mkdirSync(this.reportDir, { recursive: true });
     }
+    // RAM guard: a new window on a PC that is out of memory makes every window hang.
+    const free = freeRamMB();
+    if (s.lite.minFreeRamMB && free < s.lite.minFreeRamMB) {
+      throw new Error(`Not enough free RAM: ${free} MB free, at least ${s.lite.minFreeRamMB} MB is needed for a new window. Close a window or another program first (limit: Settings → Lite mode → minFreeRamMB).`);
+    }
+    if (!this.windows.some(x => !['finished', 'closed'].includes(x.status))) { this.ram.reset(); this.ram.markStart(); }
     const id = this.nextId++;
     const w = {
       id, label: '', startUrl: url, url, title: '', status: 'opening', message: '',
@@ -128,9 +137,14 @@ class ManualRunner {
       bufferEvents: 0, autoResumes: 0, everPlayed: false,
       bytes: 0, errors: [], errorCount: 0, drmSupport: '',
       wafHits: 0, wafLast: '', wafLastAt: null,
+      kbps: 0, shrunk: false,
     };
     this.windows.push(w);
-    const browser = await this.getBrowser(id - 1, s);
+    let browser;
+    try { browser = await this.getBrowser(id - 1, s); } catch (e) {
+      w.status = 'closed'; w.message = `could not open: ${String(e.message || e).split('\n')[0]}`; w.closedAt = Date.now();
+      throw e;
+    }
     const context = await browser.newContext({ viewport: null, ignoreHTTPSErrors: true });
     await context.addInitScript(KEEP_VISIBLE_SCRIPT);
     const page = await context.newPage();
@@ -151,6 +165,8 @@ class ManualRunner {
     try {
       const cdp = await page.context().newCDPSession(page);
       const { windowId } = await cdp.send('Browser.getWindowForTarget');
+      const w = this.windows.find(x => x.id === id);
+      if (w) Object.defineProperty(w, '_lite', { value: { cdp, windowId, kbps: 0, buf: [] }, enumerable: false, writable: true });
       const step = 40, slot = (id - 1) % 12;
       await cdp.send('Browser.setWindowBounds', {
         windowId,
@@ -167,7 +183,11 @@ class ManualRunner {
         if (e.encodedDataLength > got) w_bytes(this, id, e.encodedDataLength - got);
         seen.delete(e.requestId);
       });
-      await cdp.send('Network.enable');
+      await cdp.send('Network.enable', NET_BUFFER);
+      if (w && s.lite.enabled && s.lite.maxVideoKbps > 0) {
+        await applyCap(cdp, s.lite.maxVideoKbps);
+        w._lite.kbps = w.kbps = s.lite.maxVideoKbps;
+      }
     } catch (e) { /* not fatal */ }
   }
 
@@ -270,6 +290,12 @@ class ManualRunner {
       if (!st.armed) { w.status = 'open'; w.message = 'video found, press Play'; return; }
       w.status = st.paused ? 'resuming' : (w._lastT != null && st.t <= w._lastT + 0.2 ? 'buffering' : 'playing');
       w.message = '';
+      if (s.lite.enabled && s.lite.shrinkWindowAfterPlay && !w.shrunk && !w._noShrink && w.status === 'playing') await this.shrink(w, s);
+      const raised = await maybeRaise(w._lite, w.status === 'buffering', s.lite);
+      if (raised != null) {
+        w.kbps = raised;
+        this.log(`[manual] window #${w.id}: kept buffering, speed cap raised to ${raised ? raised + ' kbps' : 'no limit'}`);
+      }
       if (w.status !== 'playing' && waf.isBlocked(w)) { w.status = 'waf_blocked'; w.message = w.wafLast; }
       w._lastT = st.t;
     } finally {
@@ -277,9 +303,30 @@ class ManualRunner {
     }
   }
 
+  // Lite mode: once the movie plays, make the window small and tile it, so many fit on screen.
+  async shrink(w, s) {
+    w.shrunk = true;
+    if (!w._lite) return;
+    const { cdp, windowId } = w._lite;
+    const sw = s.lite.smallWindowWidth, sh = s.lite.smallWindowHeight;
+    const cols = 4, slot = (w.id - 1) % 12;
+    try {
+      await cdp.send('Browser.setWindowBounds', {
+        windowId,
+        bounds: { left: 10 + (slot % cols) * (sw + 10), top: 10 + Math.floor(slot / cols) * (sh + 10), width: sw, height: sh, windowState: 'normal' },
+      });
+    } catch (e) { /* window gone */ }
+  }
+
   async focus(id) {
     const w = this.windows.find(x => x.id === id);
     if (!w || !w._ctx || w._ctx.page.isClosed()) return false;
+    if (w.shrunk && w._lite) {
+      // "Show" brings a shrunk window back to its normal size.
+      const s = w._ctx.s;
+      await w._lite.cdp.send('Browser.setWindowBounds', { windowId: w._lite.windowId, bounds: { width: s.windowWidth, height: s.windowHeight } }).catch(() => {});
+      w.shrunk = false; w._noShrink = true;
+    }
     await w._ctx.page.bringToFront();
     return true;
   }
@@ -315,7 +362,7 @@ class ManualRunner {
 
   clearList() {
     if (this.windows.some(w => !['finished', 'closed'].includes(w.status))) return false;
-    this.windows = []; this.nextId = 1; this.reportDir = null;
+    this.windows = []; this.nextId = 1; this.reportDir = null; this.ram.reset();
     return true;
   }
 
@@ -339,6 +386,8 @@ class ManualRunner {
     try { s = this.settings(); } catch (e) { s = {}; }
     const list = this.windows.map(w => ({ ...w, errors: w.errors.slice(-15), wafBlocked: waf.isBlocked(w) }));
     const by = st => list.filter(w => w.status === st).length;
+    const openCount = list.filter(w => !['finished', 'closed'].includes(w.status)).length;
+    const lite = s.lite || liteSettings({});
     return {
       defaultUrl: s.defaultUrl || '',
       autoResume: s.autoResume, closeOnEnd: s.closeOnEnd,
@@ -352,6 +401,7 @@ class ManualRunner {
         wafBlocked: list.filter(w => w.wafBlocked).length,
       },
       windows: list,
+      lite: { enabled: lite.enabled, maxVideoKbps: lite.maxVideoKbps, minFreeRamMB: lite.minFreeRamMB, ...this.ram.estimate(openCount, lite.minFreeRamMB) },
     };
   }
 }

@@ -2,6 +2,8 @@
 const path = require('path');
 const { getOtp, sleep } = require('./otp');
 const { waf, settings: wafSettings } = require('./waf');
+const { NET_BUFFER } = require('./browser');
+const { liteSettings, applyCap, maybeRaise } = require('./lite');
 
 // Injected into every page before the site's own scripts run: the page always
 // believes it is visible and focused, so players never auto-pause in background.
@@ -81,7 +83,7 @@ class Session {
       currentTime: 0, duration: 0, bufferedAhead: 0, resolution: '',
       bufferEvents: 0, pauseResumes: 0, recoveries: 0, droppedFrames: 0, drm: false,
       bytes: 0, loginMs: null, startupMs: null,
-      wafHits: 0, wafLast: '', wafLastAt: null,
+      wafHits: 0, wafLast: '', wafLastAt: null, kbps: 0,
       startedAt: null, endedAt: null, lastError: '', screenshot: '',
     };
   }
@@ -125,7 +127,7 @@ class Session {
     });
     await this.context.addInitScript(KEEP_VISIBLE_SCRIPT);
     waf.attach(this.context, this.state, `auto #${this.id} ${this.account.email}`);
-    if (b.blockImages) {
+    if (b.blockImages || (liteSettings(this.cfg).enabled && liteSettings(this.cfg).blockImagesInAuto)) {
       await this.context.route('**/*', route =>
         route.request().resourceType() === 'image' ? route.abort() : route.continue());
     }
@@ -156,7 +158,16 @@ class Session {
         seen.delete(e.requestId);
       });
       cdp.on('Network.loadingFailed', e => seen.delete(e.requestId));
-      await cdp.send('Network.enable');
+      await cdp.send('Network.enable', NET_BUFFER);
+      // Lite mode: cap the tab's download speed so the player picks a low quality.
+      // A reloaded tab keeps the cap it had reached.
+      const ls = liteSettings(this.cfg);
+      if (ls.enabled && ls.maxVideoKbps > 0) {
+        const kbps = this.lite ? this.lite.kbps : ls.maxVideoKbps;
+        if (kbps > 0) await applyCap(cdp, kbps);
+        this.lite = { cdp, kbps, buf: [] };
+        this.state.kbps = kbps;
+      }
     } catch (e) { /* not a Chromium browser: no byte counting */ }
   }
 
@@ -327,6 +338,7 @@ class Session {
 
       if (st.t > lastT + 0.5) {
         lastT = st.t; lastProgressAt = Date.now();
+        if (this.lite) await maybeRaise(this.lite, false, liteSettings(this.cfg));
         this.set('playing');
         continue;
       }
@@ -340,6 +352,12 @@ class Session {
         this.set('waf_blocked', `stuck at ${fmt(st.t)}, ${this.state.wafLast}`);
       } else {
         this.set('buffering', `stuck at ${fmt(st.t)}`);
+        const raised = await maybeRaise(this.lite, true, liteSettings(this.cfg));
+        if (raised != null) {
+          this.state.kbps = raised;
+          this.log(`kept buffering, speed cap raised to ${raised ? raised + ' kbps' : 'no limit'}`);
+          lastProgressAt = Date.now(); // give the higher quality a fair chance before a reload
+        }
       }
 
       if (Date.now() - lastProgressAt > stallMs) {

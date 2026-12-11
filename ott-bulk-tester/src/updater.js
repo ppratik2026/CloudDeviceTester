@@ -46,7 +46,18 @@ function settings() {
     assetPrefix: u.assetPrefix || 'ott-bulk-tester-v',
     checkOnStart: u.checkOnStart !== false,
     checkEveryHours: u.checkEveryHours ?? 6,
+    autoInstall: u.autoInstall !== false,
   };
+}
+
+// Can this copy install an update with nobody clicking anything?
+// Zip version: only when started by the start scripts (they restart it).
+// Desktop: Windows (silent setup) and Linux AppImage. Mac (.dmg) and .deb need the user.
+function canAutoInstall() {
+  if (!IS_DESKTOP) return process.env.OTT_LAUNCHER === '1';
+  if (process.platform === 'win32') return true;
+  if (process.platform === 'linux') return !!process.env.APPIMAGE;
+  return false;
 }
 
 function cmpVersion(a, b) {
@@ -88,11 +99,38 @@ class Updater {
     this.log(`[update] ${msg}`);
   }
 
-  startAutoCheck() {
+  // busy(): returns a reason string while tests or windows are running.
+  startAutoCheck(busy = () => '') {
     const s = settings();
     if (!s.githubRepo) return;
-    if (s.checkOnStart) setTimeout(() => this.check().catch(() => {}), 5000);
-    if (s.checkEveryHours > 0) this.timer = setInterval(() => this.check().catch(() => {}), s.checkEveryHours * 3600000);
+    this.busy = busy;
+    const run = () => this.check().then(() => this.autoStep()).catch(() => {});
+    if (s.checkOnStart) setTimeout(run, 5000);
+    if (s.checkEveryHours > 0) this.timer = setInterval(run, s.checkEveryHours * 3600000);
+    // While an update waits for tests to finish, look every 30 s.
+    this.autoTimer = setInterval(() => { if (this.state.autoPending) this.autoStep(); }, 30000);
+  }
+
+  // v2.1 auto update: a newer version is installed by itself as soon as nothing is running.
+  async autoStep() {
+    const s = settings();
+    const l = this.state.latest;
+    this.state.autoPending = false;
+    if (!s.autoInstall || !l || !l.newer || !l.assetUrl || this.state.installing) return;
+    if (!canAutoInstall()) return; // the Update tab shows the "Install" button instead
+    if (this.autoFailed === l.version) return; // failed once: the user installs it from the Update tab
+    const why = this.busy ? this.busy() : '';
+    if (why) {
+      if (!this.state.autoWaitLogged) this.log(`[update] v${l.version} will install by itself when tests finish (${why})`);
+      this.state.autoWaitLogged = true;
+      this.state.autoPending = true;
+      return;
+    }
+    this.log(`[update] Installing v${l.version} automatically`);
+    try { await this.install(this.busy || (() => '')); } catch (e) {
+      this.autoFailed = l.version;
+      this.log(`[update] Automatic update failed: ${String(e.message || e).split('\n')[0]}. Use the Update tab to try again.`);
+    }
   }
 
   async check() {
@@ -153,7 +191,7 @@ class Updater {
       if (IS_DESKTOP) {
         if (!desktopInstaller) throw new Error('The desktop app cannot open installers');
         this.step('Opening the installer. The app closes so the new version can be installed...');
-        await desktopInstaller(zipFile);
+        await desktopInstaller(zipFile, { silent: canAutoInstall() });
         return;
       }
       await this.applyZip(zipFile, latest.version);
@@ -317,6 +355,8 @@ class Updater {
       tokenSet: this.hasToken(),
       launchedByScript: process.env.OTT_LAUNCHER === '1' || IS_DESKTOP,
       desktop: IS_DESKTOP,
+      autoInstall: s.autoInstall,
+      canAutoInstall: canAutoInstall(),
       ...this.state,
       progress: this.state.progress.slice(-30),
       backups: this.backups().slice(0, 10),

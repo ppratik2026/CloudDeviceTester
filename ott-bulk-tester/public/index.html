@@ -84,6 +84,11 @@
   .addbar input.url { flex: 1; min-width: 280px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 11px 12px; font-size: 14px; }
   .plus { background: var(--blue); width: 52px; height: 44px; font-size: 26px; line-height: 1; padding: 0; }
   .hint { color: var(--muted); font-size: 13px; margin: 10px 0 0; }
+  .litebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: rgba(46,204,113,.08); border: 1px solid rgba(46,204,113,.25); font-size: 13px; }
+  .litebar.off { background: rgba(255,255,255,.03); border-color: var(--line, #2a2f3a); }
+  .litebar label { display: flex; gap: 6px; align-items: center; font-weight: 600; cursor: pointer; }
+  .litebar label input { width: auto; }
+  .litebar .warn { color: var(--amber); }
   .mini { background: transparent; border: 1px solid var(--line); color: var(--text); border-radius: 6px; padding: 4px 9px; cursor: pointer; font-size: 12px; }
   .mini.danger { border-color: #6b2a2d; color: #ff9da0; }
   input.label { width: 170px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 4px 6px; }
@@ -139,6 +144,7 @@
       <button class="ghost" id="mClear">Clear list</button>
     </div>
     <p class="hint" id="mHint">Every <b>+</b> opens a new separate window (its own login and cookies). Log in, enter the OTP and press Play yourself. After that the video never stays paused, and the window closes by itself when the movie ends.</p>
+    <div class="litebar" id="mLite"></div>
   </div>
 
   <div class="tiles manual-only" id="mTiles"></div>
@@ -505,7 +511,14 @@ function renderUpdate(u) {
   } else if (L && !u.error) {
     html += `<p class="ok">✅ You have the latest version (v${esc(u.currentVersion)}).</p>`;
   }
-  if (u.desktop) html += `<p style="color:var(--muted)">Desktop app: Install downloads the installer for this computer and opens it. The app closes while the new version installs.</p>`;
+  if (u.autoInstall && u.canAutoInstall) {
+    html += u.autoPending && L && L.newer
+      ? `<p class="big" style="color:var(--amber)">⏳ v${esc(L.version)} installs automatically as soon as all tests and windows are closed.</p>`
+      : `<p style="color:var(--muted)">🔄 Auto update is ON: new versions install by themselves when no test is running${u.desktop ? ' (the app restarts by itself)' : ''}.</p>`;
+  } else if (u.autoInstall && u.desktop) {
+    html += `<p style="color:var(--muted)">On this computer an update needs one click: press Install when a new version shows up.</p>`;
+  }
+  if (u.desktop) html += `<p style="color:var(--muted)">Desktop app: Install downloads the installer for this computer and runs it. The app closes while the new version installs.</p>`;
   if (!u.launchedByScript) html += `<p style="color:var(--amber)">Started without the launcher: after an update, close this window and start the tool again (start-windows.bat or npm start).</p>`;
   if (u.restartNeeded) html += `<p class="big">⏳ Restarting with the new version… this page reloads by itself.</p>`;
   $('uResult').innerHTML = html;
@@ -616,6 +629,17 @@ const FIELDS = [
   ['manual.muteAudio', 'Mute sound (Manual Mode)', 'bool'],
   ['manual.windowWidth', 'Window width', 'number'],
   ['manual.windowHeight', 'Window height', 'number'],
+  ['Lite mode (small PC, 8 GB RAM)'],
+  ['lite.enabled', 'Lite mode on', 'bool'],
+  ['lite.maxVideoKbps', 'Video speed cap per tab (kbps, 0 = none)', 'number'],
+  ['lite.autoRaise', 'Raise the cap when a tab keeps buffering', 'bool'],
+  ['lite.raiseAfterSec', 'Raise after buffering for (sec)', 'number'],
+  ['lite.maxRaiseKbps', 'Highest cap before no limit (kbps)', 'number'],
+  ['lite.shrinkWindowAfterPlay', 'Manual: make the window small after Play', 'bool'],
+  ['lite.smallWindowWidth', 'Small window width', 'number'],
+  ['lite.smallWindowHeight', 'Small window height', 'number'],
+  ['lite.blockImagesInAuto', 'Auto: do not load pictures', 'bool'],
+  ['lite.minFreeRamMB', 'Keep this much RAM free (MB, 0 = off)', 'number'],
   ['WAF & Safe Limit Finder'],
   ['waf.enabled', 'Watch for WAF blocks', 'bool'],
   ['waf.hosts', 'Only these domains (one per line, empty = all)', 'lines'],
@@ -626,6 +650,7 @@ const FIELDS = [
   ['Software update'],
   ['update.githubRepo', 'GitHub repository (owner/name)', 'text'],
   ['update.checkEveryHours', 'Check for updates every (hours)', 'number'],
+  ['update.autoInstall', 'Install new versions automatically', 'bool'],
 ];
 let setLoaded = false, setCfg = null, rawMode = false;
 const getPath = (o, p) => p.split('.').reduce((x, k) => (x == null ? undefined : x[k]), o);
@@ -725,8 +750,27 @@ window.mLabel = (id, el) => post('/api/manual/label', { id, label: el.value });
 window.mErr = id => { const x = mRowEls.get(id); if (x) { x.open = !x.open; x.er.style.display = x.open ? '' : 'none'; } };
 
 const mRowEls = new Map();
+let liteBusy = false;
+window.liteToggle = async el => {
+  liteBusy = true;
+  const r = await post('/api/lite', { enabled: el.checked });
+  liteBusy = false;
+  if (!r.ok) { alert(r.error); el.checked = !el.checked; }
+};
+function renderLite(L) {
+  if (!L || liteBusy) return;
+  const box = $('mLite');
+  box.className = 'litebar' + (L.enabled ? '' : ' off');
+  let html = `<label title="Uses much less RAM per window: lighter Chrome, lower video quality, small window after Play"><input type="checkbox" ${L.enabled ? 'checked' : ''} onchange="liteToggle(this)"> 🪶 Lite mode (for 8 GB PCs)</label>`;
+  if (L.enabled) html += `<span>Video speed cap: <b>${L.maxVideoKbps ? L.maxVideoKbps + ' kbps' : 'none'}</b></span>`;
+  html += `<span>Free RAM: <b class="${L.freeMB < (L.minFreeRamMB || 0) + 300 ? 'warn' : ''}">${(L.freeMB / 1024).toFixed(1)} GB</b></span>`;
+  if (L.perTabMB) html += `<span>≈ <b>${L.perTabMB} MB</b> per window</span><span>About <b>${L.moreTabs}</b> more windows can open</span>`;
+  if (L.minFreeRamMB && L.freeMB < L.minFreeRamMB) html += `<span class="warn">⚠ RAM full: close a window or another program before opening more</span>`;
+  box.innerHTML = html;
+}
 function renderManual(m) {
   if (!m) return;
+  renderLite(m.lite);
   if (!mUrlFilled && !$('mUrl').value && m.defaultUrl) $('mUrl').value = m.defaultUrl;
   mUrlFilled = true;
   const t = m.totals;
@@ -750,7 +794,7 @@ function renderManual(m) {
     const pct = w.duration ? Math.min(100, (w.currentTime / w.duration) * 100) : 0;
     c[4].innerHTML = w.duration || w.currentTime ? `<span class="prog"><i style="width:${pct}%"></i></span>${fmt(w.currentTime)}${w.duration ? ' / ' + fmt(w.duration) : ''}` : '–';
     c[5].textContent = w.autoResumes; c[6].textContent = w.bufferEvents;
-    c[7].innerHTML = `${esc(w.resolution || '–')}${w.drm ? ' 🔒' : ''}${w.drmSupport ? `<div style="color:var(--muted);font-size:11px">${esc(w.drmSupport)}</div>` : ''}`;
+    c[7].innerHTML = `${esc(w.resolution || '–')}${w.drm ? ' 🔒' : ''}${w.drmSupport ? `<div style="color:var(--muted);font-size:11px">${esc(w.drmSupport)}</div>` : ''}${w.kbps ? `<div style="color:var(--muted);font-size:11px">🪶 cap ${w.kbps} kbps</div>` : ''}`;
     c[8].textContent = (w.bytes / 1048576).toFixed(0);
     c[9].innerHTML = w.errorCount ? `<button class="errbtn" onclick="mErr(${w.id})">${w.errorCount} ▾</button>` : '<span class="errbtn zero">0</span>';
     const live = !['finished', 'closed'].includes(w.status);
@@ -761,11 +805,18 @@ function renderManual(m) {
   }
 }
 
+// v2.1: while the dashboard is minimized or hidden it stops listening, so it uses
+// no CPU; it reconnects (and catches up) the moment it is shown again.
+let es = null;
 function connect() {
-  const es = new EventSource('/api/stream');
+  if (es || document.hidden) return;
+  es = new EventSource('/api/stream');
   es.onmessage = e => { const d = JSON.parse(e.data); render(d); renderManual(d.manual); renderWaf(d); renderFinder(d); renderUpdate(d.update); };
-  es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+  es.onerror = () => { if (es) es.close(); es = null; setTimeout(connect, 2000); };
 }
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (es) { es.close(); es = null; } } else connect();
+});
 connect();
 </script>
 </body>

@@ -30,7 +30,33 @@ function dataDir() {
   for (const f of ['config.json', 'accounts.csv']) {
     if (!fs.existsSync(path.join(dir, f))) fs.copyFileSync(path.join(CORE, f), path.join(dir, f));
   }
+  mergeNewSettings(path.join(CORE, 'config.json'), path.join(dir, 'config.json'));
   return dir;
+}
+
+// After an update: add the settings that are new in this version to the user's
+// config.json. Every value the user already has is kept; notes ("_" keys) are refreshed.
+function mergeNewSettings(defaultsFile, userFile) {
+  try {
+    const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+    const fresh = JSON.parse(fs.readFileSync(defaultsFile, 'utf8'));
+    const before = fs.readFileSync(userFile, 'utf8');
+    const mine = JSON.parse(before);
+    const merge = (base, user) => {
+      if (!isObj(base) || !isObj(user)) return user === undefined ? base : user;
+      const out = { ...base };
+      for (const k of Object.keys(user)) {
+        if (k.startsWith('_') && k in base) continue;
+        out[k] = k in base ? merge(base[k], user[k]) : user[k];
+      }
+      return out;
+    };
+    const after = JSON.stringify(merge(fresh, mine), null, 2) + '\n';
+    if (after !== before) {
+      fs.writeFileSync(userFile + '.bak', before);
+      fs.writeFileSync(userFile, after);
+    }
+  } catch (e) { /* a broken config.json is reported by the dashboard */ }
 }
 
 function portFree(port) {
@@ -89,9 +115,21 @@ async function quitAll() {
 }
 
 // Opens a downloaded installer of a newer version, then closes the app.
-async function openInstaller(file) {
+// silent (v2.1 auto update): Windows installs with no screens and starts the
+// new version by itself; a Linux AppImage replaces itself and starts again.
+async function openInstaller(file, { silent = false } = {}) {
   if (process.platform === 'win32') {
-    spawn(file, [], { detached: true, stdio: 'ignore' }).unref();
+    const args = silent ? ['/S', '--updated', '--force-run'] : [];
+    spawn(file, args, { detached: true, stdio: 'ignore' }).unref();
+  } else if (process.env.APPIMAGE && file.endsWith('.AppImage') && silent) {
+    // Replace the running AppImage file (allowed on Linux), then start it again
+    // once this copy has quit (only one copy may run at a time).
+    const target = process.env.APPIMAGE;
+    const tmp = target + '.new';
+    fs.copyFileSync(file, tmp);
+    fs.chmodSync(tmp, 0o755);
+    fs.renameSync(tmp, target);
+    spawn('/bin/sh', ['-c', 'sleep 4; exec "$0"', target], { detached: true, stdio: 'ignore' }).unref();
   } else if (process.platform === 'darwin') {
     await shell.openPath(file);
     await dialog.showMessageBox(win, { message: 'The new version is opening.', detail: 'Drag "OTT Tester" into Applications and choose Replace, then open it again.' });

@@ -1,15 +1,46 @@
-# OTT Bulk Tester (v2.0)
+# OTT Bulk Tester (v2.1)
 
 Aapki OTT website ko test karne ka tool. Isme **2 modes** hain:
 
 - **🖐 Manual Mode (v1.1 mein naya):** dashboard mein link daalkar **➕** dabayein. Har click par ek nayi alag window khulti hai. Login, OTP aur movie, sab aap khud karte hain. Tool sirf dhyan rakhta hai ki Play dabane ke baad movie kabhi hold na ho, aur movie khatam hote hi window band ho jaaye.
 - **⚙ Auto Mode (bulk):** tool khud 100 tak sessions mein login karke movie chalata hai (neeche details).
 
+**v2.1: 🪶 Lite Mode aur Auto Update.** 8 GB RAM wale PC par ab bahut zyada windows/tabs chalte hain (neeche **"🪶 Lite Mode (v2.1)"**). Naya version ab khud install hota hai, jab koi test na chal raha ho.
+
 **v2.0: ab yeh ek proper desktop software hai (OTT Tester).** Setup.exe chalaiye, Start Menu / Desktop icon se kholiye. Terminal, `npm` ya browser mein `localhost` kholne ki zaroorat nahi. Naye **👤 Accounts** aur **🛠 Settings** tabs se `accounts.csv` aur `config.json` ab app ke andar hi edit hote hain (Excel `.xlsx` import bhi). Details neeche **"💻 Desktop app (v2.0)"** section mein.
 
 v1.3 mein **⬆ Update** tab joda gaya hai: naya version GitHub se ek click mein install hota hai (neeche section dekhein).
 
 v1.2 mein dono modes ke liye **🚫 WAF Blocked alert** aur Auto Mode mein **🔍 Safe Limit Finder** jode gaye hain (neeche section dekhein).
+
+## 🪶 Lite Mode (v2.1): 8 GB RAM par 10–15 tabs
+
+**Kya badla:**
+1. **RAM leak fix (hamesha on):** pehle tool har tab ka download kiya hua video data RAM mein jama karta tha (har tab mein ~200–400 MB faltu). Ab nahi karta. Test mein 10 streaming windows ki RAM **~7.3 GB se ~3.3 GB** ho gayi.
+2. **Video speed cap:** har tab ki download speed 1500 kbps par limit hoti hai, isliye player kam quality (lagbhag 360p) chunta hai. Kam quality = kam RAM, kam CPU, kam internet.
+3. **Cap apne aap badhta hai:** koi tab pichhle 1 minute mein 20 sec se zyada buffer kare to uska cap 1.5 guna ho jaata hai (8000 kbps ke baad koi limit nahi). Matlab movie hamesha chalti rahegi.
+4. **Halka Chrome:** kam processes, extensions/translate band, 100% scaling.
+5. **Manual Mode:** Play ke baad window chhoti (480x300) hokar line se lag jaati hai. **Show** dabane par wapas badi ho jaati hai.
+6. **Auto Mode:** posters/photos load nahi hote (video, login aur DRM par asar nahi).
+7. **RAM guard:** 600 MB se kam RAM khali ho to naya window nahi khulta (saaf message aata hai). Auto Mode mein agla tab RAM khali hone tak rukta hai.
+8. **Dashboard:** minimize hone par refresh band, isliye CPU nahi khata.
+
+**Kaise use karein:** Manual Mode mein **+** ke neeche hara **🪶 Lite mode** box hai. Ismein on/off switch, Free RAM, ek window kitni RAM le rahi hai, aur **"About N more windows can open"** dikhta hai. Switch badalne ke baad naye windows par lagta hai (purane band karke kholein). Baaki settings: **🛠 Settings → Lite mode**.
+
+**Dhyan dein:**
+- 8 GB PC par kitne tab chalenge, yeh aapki site ke player aur PC par depend karta hai. Pehle 5 kholiye, "About N more windows" dekhiye, phir badhaiye.
+- Agar aapki site ka player quality kam nahi karta (fixed quality), to speed cap se buffering hogi. Tab cap apne aap badhega. Phir bhi buffering ho to Settings mein `maxVideoKbps` badhaiye ya 0 kar dijiye.
+- Dusre bhaari programs (dusra Chrome, games) band rakhiye.
+
+## 🔄 Auto Update (v2.1)
+
+- App har start par aur har 6 ghante mein GitHub par naya version dekhta hai. Naya version mile aur **koi test/window na chal raha ho**, to woh **khud install** hota hai aur app khud restart hota hai.
+- Test chal raha ho to wait karta hai. Update tab mein dikhta hai: "installs automatically as soon as all tests and windows are closed".
+- **Windows (setup.exe):** bina koi screen dikhaye install hota hai aur app khud khulta hai. **Linux AppImage:** file khud badal jaati hai. **Zip version:** jab `start-windows.bat` se chala ho.
+- **Mac aur Linux .deb:** wahan auto install possible nahi hai. Update tab mein **Install** ek baar dabana hoga.
+- Private repo ke liye GitHub token ek baar Update tab mein save karna zaroori hai (pehle jaisa).
+- Band karna ho to: Settings → Software update → "Install new versions automatically" off.
+- **v2.0 se v2.1:** v2.0 mein auto-install nahi tha, isliye yeh ek update Update tab se **Install** dabakar karna hoga. Uske baad ke updates apne aap honge.
 
 ## 💻 Desktop app (v2.0)
 
@@ -391,6 +422,7 @@ ott-bulk-tester/
 
 ## Version history
 
+- **v2.1**: 🪶 Lite Mode (RAM leak fix, video speed cap jo khud badhta hai, halka Chrome, Play ke baad chhoti window, Auto mein images block, RAM guard, dashboard minimize par halka). 🔄 Auto Update (test na chal raha ho tab khud install). v2.0 ke sab features waise hi hain.
 - **v2.0**: Desktop software (OTT Tester): Windows Setup.exe, Mac dmg, Linux AppImage/deb. Naye 👤 Accounts (Excel/CSV import-export) aur 🛠 Settings tabs. Windows par Chrome na ho to Edge. Desktop app installer se update hota hai. Zip version aur v1.3 ke sab features waise hi hain.
 - **v1.3**: Software Update tab: GitHub Releases se check aur install, backup, rollback, settings merge, auto-restart (naya launcher `scripts/launch.js`). v1.2 ke sab features waise hi hain.
 - **v1.2**: WAF Blocked alert (Auto + Manual), Requests/min per IP, Public IP button, Auto Mode mein WAF backoff, Safe Limit Finder, demo site mein nakli WAF. v1.1 ke sab features waise hi hain.

@@ -1,17 +1,13 @@
 {
-  "_comment": "OTT Tester v2.0 config. Selectors are CSS selectors from YOUR website. Keys starting with _ are notes only.",
-
+  "_comment": "OTT Tester v2.1 config. Selectors are CSS selectors from YOUR website. Keys starting with _ are notes only.",
   "dashboardPort": 8080,
   "_dashboardHost_note": "127.0.0.1 = only this computer can open the dashboard. On a cloud server keep it and use an SSH tunnel.",
   "dashboardHost": "127.0.0.1",
-
   "accountsFile": "accounts.csv",
-
   "_movies_note": "Used when an account row has no movie_url. One URL = everyone watches the same movie. Several URLs = assigned round-robin.",
   "movies": [
     "http://localhost:3000/movie/1"
   ],
-
   "run": {
     "_sessions_note": "0 = use every account in accounts.csv. Otherwise only the first N.",
     "sessions": 0,
@@ -20,7 +16,6 @@
     "maxWatchMinutes": 0,
     "_maxWatchMinutes_note": "0 = watch the full movie until it ends."
   },
-
   "browser": {
     "_channel_note": "chrome = real Google Chrome (needed for Widevine DRM). chromium = bundled Chromium (no DRM, demo only). msedge also works on Windows.",
     "channel": "chrome",
@@ -33,13 +28,11 @@
     "drmCheck": true,
     "blockImages": false
   },
-
   "login": {
     "url": "http://localhost:3000/login",
     "emailSelector": "#email",
     "passwordSelector": "#password",
     "submitSelector": "#login-btn",
-
     "otp": {
       "enabled": true,
       "_mode_note": "fixed = OTP from the otp column of accounts.csv | manual = type it in the dashboard | api = fetch it from your test/staging endpoint",
@@ -54,13 +47,11 @@
       "waitBeforeFetchMs": 2000,
       "manualTimeoutSec": 300
     },
-
     "_success_note": "Login is considered OK when this selector appears OR the URL contains successUrlContains. Fill at least one.",
     "successSelector": "#profile-menu",
     "successUrlContains": "",
     "timeoutSec": 60
   },
-
   "manual": {
     "_note": "Manual Mode (v1.1): you open windows with the + button and log in yourself.",
     "defaultUrl": "http://localhost:3000/login",
@@ -76,12 +67,33 @@
     "windowsPerBrowser": 10,
     "checkIntervalSec": 2
   },
-
+  "lite": {
+    "_note": "v2.1 Lite mode: less RAM and CPU per tab, so a small PC (8 GB) can run many more tabs. Quality goes down, playback keeps running.",
+    "enabled": true,
+    "_maxVideoKbps_note": "Download speed cap per tab in kbps. Players then pick a low quality (about 360p at 1500). 0 = no cap.",
+    "maxVideoKbps": 1500,
+    "_autoRaise_note": "If a tab keeps buffering for raiseAfterSec seconds, its cap is raised 1.5x, up to maxRaiseKbps (then no cap).",
+    "autoRaise": true,
+    "raiseAfterSec": 20,
+    "maxRaiseKbps": 8000,
+    "_shrinkWindowAfterPlay_note": "Manual mode: once the movie plays, the window becomes small and is tiled. Show brings it back to full size.",
+    "shrinkWindowAfterPlay": true,
+    "smallWindowWidth": 480,
+    "smallWindowHeight": 300,
+    "_blockImagesInAuto_note": "Auto mode: do not load pictures (posters, banners). Video, login and DRM are not affected.",
+    "blockImagesInAuto": true,
+    "_minFreeRamMB_note": "RAM guard: no new window/tab while less than this much RAM (MB) is free. 0 = off.",
+    "minFreeRamMB": 600
+  },
   "waf": {
     "_note": "v1.2: spots WAF blocks / rate limits / CAPTCHA in every tab (Auto and Manual mode).",
     "enabled": true,
     "_statusCodes_note": "HTTP codes treated as a WAF block. AWS WAF: 403 = block, 405 = CAPTCHA, 429 = rate limit (if set as custom response). AWS CAPTCHA/Challenge are also caught by their x-amzn-waf-action header.",
-    "statusCodes": [403, 405, 429],
+    "statusCodes": [
+      403,
+      405,
+      429
+    ],
     "_hosts_note": "Empty = watch every domain. If your DRM licence server gives normal 403s, list only your site's domains here, e.g. [\"yoursite.com\", \"api.yoursite.com\"].",
     "hosts": [],
     "_blockedWindowSec_note": "A tab counts as blocked for this many seconds after its last WAF response.",
@@ -90,15 +102,15 @@
     "retryBackoffSec": 60,
     "publicIpUrl": "https://api.ipify.org?format=json"
   },
-
   "update": {
     "_note": "v1.3 Software Update: new versions come from the Releases of this GitHub repository. A private repository needs a read-only token, saved from the dashboard (Update tab).",
     "githubRepo": "ppratik2026/CloudDeviceTester",
     "assetPrefix": "ott-bulk-tester-v",
     "checkOnStart": true,
-    "checkEveryHours": 6
+    "checkEveryHours": 6,
+    "_autoInstall_note": "v2.1: install a new version by itself as soon as no test is running (a token is still needed once for a private repo).",
+    "autoInstall": true
   },
-
   "finder": {
     "_note": "v1.2 Safe Limit Finder: adds tabs in steps and stops at the first WAF block. Uses accounts.csv and the Auto mode settings.",
     "step": 5,
@@ -109,13 +121,19 @@
     "_stopAllWhenDone_note": "true = close every tab as soon as the result is known, so the WAF block clears quickly.",
     "stopAllWhenDone": true
   },
-
   "player": {
     "videoSelector": "video",
     "_preActions_note": "Steps after opening the movie page, in order. action: click | fill | wait | press. optional:true = ignore if not found.",
     "preActions": [
-      { "action": "click", "selector": "#play-btn", "optional": true },
-      { "action": "wait", "ms": 1000 }
+      {
+        "action": "click",
+        "selector": "#play-btn",
+        "optional": true
+      },
+      {
+        "action": "wait",
+        "ms": 1000
+      }
     ],
     "checkIntervalSec": 10,
     "stallThresholdSec": 40,

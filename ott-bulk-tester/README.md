@@ -1,9 +1,11 @@
-# OTT Bulk Tester (v2.1)
+# OTT Bulk Tester (v2.2)
 
 Aapki OTT website ko test karne ka tool. Isme **2 modes** hain:
 
 - **🖐 Manual Mode (v1.1 mein naya):** dashboard mein link daalkar **➕** dabayein. Har click par ek nayi alag window khulti hai. Login, OTP aur movie, sab aap khud karte hain. Tool sirf dhyan rakhta hai ki Play dabane ke baad movie kabhi hold na ho, aur movie khatam hote hi window band ho jaaye.
 - **⚙ Auto Mode (bulk):** tool khud 100 tak sessions mein login karke movie chalata hai (neeche details).
+
+**v2.2: ⚡ Smooth Mode.** Zyada tabs par bhi tabs smooth chalein, normal Chrome ki tarah (neeche **"⚡ Smooth Mode (v2.2)"**).
 
 **v2.1: 🪶 Lite Mode aur Auto Update.** 8 GB RAM wale PC par ab bahut zyada windows/tabs chalte hain (neeche **"🪶 Lite Mode (v2.1)"**). Naya version ab khud install hota hai, jab koi test na chal raha ho.
 
@@ -12,6 +14,22 @@ Aapki OTT website ko test karne ka tool. Isme **2 modes** hain:
 v1.3 mein **⬆ Update** tab joda gaya hai: naya version GitHub se ek click mein install hota hai (neeche section dekhein).
 
 v1.2 mein dono modes ke liye **🚫 WAF Blocked alert** aur Auto Mode mein **🔍 Safe Limit Finder** jode gaye hain (neeche section dekhein).
+
+## ⚡ Smooth Mode (v2.2): zyada tabs, kam CPU
+
+Lite mode ke andar yeh naya hai (Settings → Lite mode mein har ek ka switch hai):
+1. **Chhupi windows drawing nahi karti:** jo window doosri windows ke peeche chhupi hai, woh normal Chrome ki tarah screen par draw nahi hoti. Movie chalti rehti hai (time aage badhta hai, data aata rehta hai). Window saamne laao to picture dikhne lagti hai. Kisi site par movie ruk jaaye to `hideCoveredWindows` off kar dijiye.
+2. **GPU ka use:** pages aur video graphics card draw karta hai, CPU nahi.
+3. **Tool khud halka:** har window ka har chhota download ginna band (MB column response size se banta hai), aur window check 3 sec mein ek baar hota hai.
+4. **Dashboard halka:** jo value nahi badli, woh dobara nahi banti.
+5. **Default quality kam:** speed cap 800 kbps (lagbhag 240p). Buffering par cap khud badhta hai. (v2.1 se update karne walon ka cap 1500 rehta hai. Settings mein 800 kar sakte hain.)
+
+Test (Linux, 10 windows): Chrome CPU 77% se 56%, tool ka CPU 7.7% se 3.7%. Windows par chhupi windows wala fayda iske upar milta hai.
+
+**Aur smooth chalane ke tips:**
+- Windows mein **Power mode "Best performance"** rakhiye (Settings → System → Power). Laptop charger par lagaiye.
+- Saari windows ek ke upar ek rakhiye (Play ke baad chhoti ho kar line mein lagti hain, unhe ek jagah stack kar dijiye). Jo dikhti nahi, woh CPU nahi khaati.
+- Dusre programs (dusra Chrome, antivirus scan) band rakhiye.
 
 ## 🪶 Lite Mode (v2.1): 8 GB RAM par 10–15 tabs
 
@@ -422,6 +440,7 @@ ott-bulk-tester/
 
 ## Version history
 
+- **v2.2**: ⚡ Smooth Mode: chhupi windows drawing nahi karti, GPU use, halki MB ginti aur window check, dashboard sirf badla hua update karta hai, default cap 800 kbps. GitHub Release har version par apne aap banta hai. v2.1 ke sab features waise hi hain.
 - **v2.1**: 🪶 Lite Mode (RAM leak fix, video speed cap jo khud badhta hai, halka Chrome, Play ke baad chhoti window, Auto mein images block, RAM guard, dashboard minimize par halka). 🔄 Auto Update (test na chal raha ho tab khud install). v2.0 ke sab features waise hi hain.
 - **v2.0**: Desktop software (OTT Tester): Windows Setup.exe, Mac dmg, Linux AppImage/deb. Naye 👤 Accounts (Excel/CSV import-export) aur 🛠 Settings tabs. Windows par Chrome na ho to Edge. Desktop app installer se update hota hai. Zip version aur v1.3 ke sab features waise hi hain.
 - **v1.3**: Software Update tab: GitHub Releases se check aur install, backup, rollback, settings merge, auto-restart (naya launcher `scripts/launch.js`). v1.2 ke sab features waise hi hain.

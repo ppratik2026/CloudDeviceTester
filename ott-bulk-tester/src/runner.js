@@ -90,7 +90,7 @@ class Runner {
     if (this.browsers[no]) return this.browsers[no];
     const b = this.cfg.browser;
     const lite = liteSettings(this.cfg).enabled;
-    const args = withLiteArgs([...CHROME_ARGS, `--window-size=${b.windowWidth || 640},${(b.windowHeight || 360) + 90}`], lite);
+    const args = withLiteArgs([...CHROME_ARGS, `--window-size=${b.windowWidth || 640},${(b.windowHeight || 360) + 90}`], liteSettings(this.cfg));
     if (b.muted !== false) args.push('--mute-audio');
     if (process.platform === 'linux' && process.getuid && process.getuid() === 0) args.push('--no-sandbox');
     const opts = {

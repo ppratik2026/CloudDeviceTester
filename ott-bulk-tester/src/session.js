@@ -147,6 +147,13 @@ class Session {
   async trackBytes(page) {
     try {
       const cdp = await this.context.newCDPSession(page);
+      const ls = liteSettings(this.cfg);
+      if (ls.enabled && !ls.exactByteCount) {
+        // v2.2 Lite: add each response's size instead of an event per piece of video.
+        page.on('response', r => { this.state.bytes += Number(r.headers()['content-length']) || 0; });
+        await this.applyLiteCap(cdp, ls);
+        return;
+      }
       const seen = new Map();
       cdp.on('Network.dataReceived', e => {
         this.state.bytes += e.encodedDataLength || 0;
@@ -159,16 +166,18 @@ class Session {
       });
       cdp.on('Network.loadingFailed', e => seen.delete(e.requestId));
       await cdp.send('Network.enable', NET_BUFFER);
-      // Lite mode: cap the tab's download speed so the player picks a low quality.
-      // A reloaded tab keeps the cap it had reached.
-      const ls = liteSettings(this.cfg);
-      if (ls.enabled && ls.maxVideoKbps > 0) {
-        const kbps = this.lite ? this.lite.kbps : ls.maxVideoKbps;
-        if (kbps > 0) await applyCap(cdp, kbps);
-        this.lite = { cdp, kbps, buf: [] };
-        this.state.kbps = kbps;
-      }
+      await this.applyLiteCap(cdp, ls);
     } catch (e) { /* not a Chromium browser: no byte counting */ }
+  }
+
+  // Lite mode: cap the tab's download speed so the player picks a low quality.
+  // A reloaded tab keeps the cap it had reached.
+  async applyLiteCap(cdp, ls) {
+    if (!ls.enabled || !(ls.maxVideoKbps > 0)) return;
+    const kbps = this.lite ? this.lite.kbps : ls.maxVideoKbps;
+    if (kbps > 0) await applyCap(cdp, kbps);
+    this.lite = { cdp, kbps, buf: [] };
+    this.state.kbps = kbps;
   }
 
   async login() {

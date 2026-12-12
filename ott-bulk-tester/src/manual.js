@@ -75,7 +75,7 @@ class ManualRunner {
   settings() {
     const cfg = loadConfig();
     const m = cfg.manual || {};
-    return {
+    const out = {
       cfg,
       defaultUrl: m.defaultUrl || (cfg.login && cfg.login.url) || '',
       autoResume: m.autoResume !== false,
@@ -88,6 +88,9 @@ class ManualRunner {
       checkIntervalSec: m.checkIntervalSec || 2,
       lite: liteSettings(cfg),
     };
+    // v2.2 Lite: check windows a little less often (less work per window).
+    if (out.lite.enabled) out.checkIntervalSec = Math.max(3, out.checkIntervalSec);
+    return out;
   }
 
   async getBrowser(index, s) {
@@ -98,7 +101,7 @@ class ManualRunner {
       if (b.isConnected()) return b;
     }
     const b = s.cfg.browser || {};
-    const args = withLiteArgs([...ARGS, `--window-size=${s.windowWidth},${s.windowHeight}`], s.lite.enabled);
+    const args = withLiteArgs([...ARGS, `--window-size=${s.windowWidth},${s.windowHeight}`], s.lite);
     if (s.muteAudio) args.push('--mute-audio');
     if (process.platform === 'linux' && process.getuid && process.getuid() === 0) args.push('--no-sandbox');
     const opts = {
@@ -149,6 +152,7 @@ class ManualRunner {
     await context.addInitScript(KEEP_VISIBLE_SCRIPT);
     const page = await context.newPage();
     Object.defineProperty(w, '_ctx', { value: { context, page, s }, enumerable: false, writable: true });
+    Object.defineProperty(w, '_ctxLiteApprox', { value: s.lite.enabled && !s.lite.exactByteCount, enumerable: false });
     this.attachListeners(w, page, context);
     await this.placeWindow(page, id, s);
     this.log(`[manual] window #${id} opened: ${url}`);
@@ -172,7 +176,16 @@ class ManualRunner {
         windowId,
         bounds: { left: 20 + slot * step, top: 20 + slot * step, width: s.windowWidth, height: s.windowHeight, windowState: 'normal' },
       });
-      // Count downloaded bytes for this window.
+      // Count downloaded bytes for this window. v2.2 Lite: the exact DevTools count
+      // sends an event for every piece of video to the tool, so by default the
+      // size of each response is added instead (see attachListeners).
+      if (s.lite.enabled && !s.lite.exactByteCount) {
+        if (w && s.lite.maxVideoKbps > 0) {
+          await applyCap(cdp, s.lite.maxVideoKbps);
+          w._lite.kbps = w.kbps = s.lite.maxVideoKbps;
+        }
+        return;
+      }
       const seen = new Map();
       cdp.on('Network.dataReceived', e => {
         w_bytes(this, id, e.encodedDataLength || 0);
@@ -195,7 +208,9 @@ class ManualRunner {
     waf.attach(context, w, `manual #${w.id}${w.label ? ' ' + w.label : ''}`);
     page.on('pageerror', e => this.addError(w, 'js', String(e.message || e).split('\n')[0]));
     page.on('console', m => { if (m.type() === 'error') this.addError(w, 'console', m.text()); });
+    const approxBytes = w._ctxLiteApprox;
     page.on('response', r => {
+      if (approxBytes) w.bytes += Number(r.headers()['content-length']) || 0;
       const st = r.status();
       if (st >= 400) this.addError(w, 'http', `${st} ${r.request().method()} ${shortUrl(r.url())}`);
     });
@@ -256,9 +271,12 @@ class ManualRunner {
       if (page.isClosed()) return;
       w.title = await page.title().catch(() => w.title);
       let st = null;
-      for (const f of page.frames()) {
+      // Look in the frame that had the video last time first, then in all frames.
+      const frames = page.frames();
+      if (w._vframe && frames.includes(w._vframe)) frames.unshift(w._vframe);
+      for (const f of frames) {
         try { st = await f.evaluate(guardVideo, [s.autoResume, false]); } catch (e) { st = null; }
-        if (st) break;
+        if (st) { Object.defineProperty(w, '_vframe', { value: f, enumerable: false, writable: true, configurable: true }); break; }
       }
       if (!st) {
         w.status = waf.isBlocked(w) ? 'waf_blocked' : (w.everPlayed ? 'browsing' : 'open');

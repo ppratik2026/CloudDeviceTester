@@ -1,5 +1,5 @@
 {
-  "_comment": "OTT Tester v2.1 config. Selectors are CSS selectors from YOUR website. Keys starting with _ are notes only.",
+  "_comment": "OTT Tester v2.2 config. Selectors are CSS selectors from YOUR website. Keys starting with _ are notes only.",
   "dashboardPort": 8080,
   "_dashboardHost_note": "127.0.0.1 = only this computer can open the dashboard. On a cloud server keep it and use an SSH tunnel.",
   "dashboardHost": "127.0.0.1",
@@ -70,8 +70,8 @@
   "lite": {
     "_note": "v2.1 Lite mode: less RAM and CPU per tab, so a small PC (8 GB) can run many more tabs. Quality goes down, playback keeps running.",
     "enabled": true,
-    "_maxVideoKbps_note": "Download speed cap per tab in kbps. Players then pick a low quality (about 360p at 1500). 0 = no cap.",
-    "maxVideoKbps": 1500,
+    "_maxVideoKbps_note": "Download speed cap per tab in kbps. Players then pick a low quality (about 240p at 800, 360p at 1500). 0 = no cap.",
+    "maxVideoKbps": 800,
     "_autoRaise_note": "If a tab keeps buffering for raiseAfterSec seconds, its cap is raised 1.5x, up to maxRaiseKbps (then no cap).",
     "autoRaise": true,
     "raiseAfterSec": 20,
@@ -83,7 +83,13 @@
     "_blockImagesInAuto_note": "Auto mode: do not load pictures (posters, banners). Video, login and DRM are not affected.",
     "blockImagesInAuto": true,
     "_minFreeRamMB_note": "RAM guard: no new window/tab while less than this much RAM (MB) is free. 0 = off.",
-    "minFreeRamMB": 600
+    "minFreeRamMB": 600,
+    "_hideCoveredWindows_note": "v2.2 Smooth: like normal Chrome, a window covered by other windows stops drawing (much less CPU/GPU). The movie keeps playing; the picture comes back when you bring the window to the front. Turn off if a site stops playing.",
+    "hideCoveredWindows": true,
+    "_useGpu_note": "v2.2 Smooth: let the graphics card draw pages and video (less CPU).",
+    "useGpu": true,
+    "_exactByteCount_note": "v2.2: off = the MB column is counted from response sizes (much lighter). On = exact count, but the tool gets an event for every piece of video.",
+    "exactByteCount": false
   },
   "waf": {
     "_note": "v1.2: spots WAF blocks / rate limits / CAPTCHA in every tab (Auto and Manual mode).",

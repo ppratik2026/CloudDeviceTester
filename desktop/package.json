@@ -1,7 +1,7 @@
 {
   "name": "ott-tester",
   "productName": "OTT Tester",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "OTT playback tester: Manual and Auto (bulk) mode, WAF alerts, safe limit finder.",
   "author": "OTT Tester",
   "main": "main.js",

@@ -51,10 +51,17 @@ const LITE_ARGS = [
 const LITE_DISABLED_FEATURES = ['IsolateOrigins', 'site-per-process', 'Translate', 'OptimizationHints', 'MediaRouter',
   'DialMediaRouteProvider', 'BackForwardCache', 'AutofillServerCommunication', 'CertificateTransparencyComponentUpdater'];
 
-// Adds the Lite switches to an argument list. Chrome reads only the last
-// --disable-features switch, so all disabled features are merged into one.
-function withLiteArgs(args, lite) {
-  if (!lite) return args;
+// Adds the Lite switches to an argument list. `ls` = liteSettings() (or true/false).
+// Chrome reads only the last --disable-features switch, so they are merged into one.
+//
+// v2.2 Smooth mode: normal Chrome stops drawing a window that other windows
+// cover. v1.x switched that off so the video never stops; with
+// hideCoveredWindows on, covered windows stop drawing again (much less CPU/GPU)
+// while the movie keeps playing: the page still thinks it is visible, timers
+// and media are not slowed down, and Chrome may not pause a hidden video.
+function withLiteArgs(args, ls) {
+  if (typeof ls === 'boolean') ls = { enabled: ls };
+  if (!ls || !ls.enabled) return args;
   const out = [];
   const features = new Set(LITE_DISABLED_FEATURES);
   for (const a of args) {
@@ -62,6 +69,18 @@ function withLiteArgs(args, lite) {
     else out.push(a);
   }
   for (const a of LITE_ARGS) if (!out.includes(a)) out.push(a);
+  if (ls.hideCoveredWindows) {
+    const i = out.indexOf('--disable-backgrounding-occluded-windows');
+    if (i >= 0) out.splice(i, 1);
+    features.delete('CalculateNativeWinOcclusion');
+    features.add('BackgroundVideoPauseOptimization'); // never pause a hidden video
+    for (const a of ['--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-background-media-suspend']) {
+      if (!out.includes(a)) out.push(a);
+    }
+  }
+  if (ls.useGpu) {
+    for (const a of ['--enable-gpu-rasterization', '--enable-zero-copy']) if (!out.includes(a)) out.push(a);
+  }
   out.push(`--disable-features=${[...features].join(',')}`);
   return out;
 }

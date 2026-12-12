@@ -1,5 +1,7 @@
 'use strict';
 // v2.1 Lite Mode: lets a small PC (8 GB RAM) run many more tabs.
+// v2.2 Smooth mode (part of Lite): covered windows stop drawing, GPU is used,
+// and the tool's own per-window work is lighter.
 //  - lighter Chrome switches (see browser.js withLiteArgs)
 //  - a download speed cap per tab, so adaptive players pick a low quality
 //    (smaller video buffers and decoders = much less RAM and CPU)
@@ -12,7 +14,7 @@ function liteSettings(cfg) {
   const l = (cfg && cfg.lite) || {};
   return {
     enabled: l.enabled !== false,
-    maxVideoKbps: Math.max(0, Number(l.maxVideoKbps ?? 1500) || 0),
+    maxVideoKbps: Math.max(0, Number(l.maxVideoKbps ?? 800) || 0),
     autoRaise: l.autoRaise !== false,
     raiseAfterSec: Math.max(5, Number(l.raiseAfterSec ?? 20) || 20),
     maxRaiseKbps: Math.max(0, Number(l.maxRaiseKbps ?? 8000) || 0),
@@ -21,6 +23,10 @@ function liteSettings(cfg) {
     smallWindowHeight: Math.max(150, Number(l.smallWindowHeight ?? 300) || 300),
     blockImagesInAuto: l.blockImagesInAuto !== false,
     minFreeRamMB: Math.max(0, Number(l.minFreeRamMB ?? 600) || 0),
+    // v2.2 Smooth mode
+    hideCoveredWindows: l.hideCoveredWindows !== false,
+    useGpu: l.useGpu !== false,
+    exactByteCount: l.exactByteCount === true,
   };
 }
 

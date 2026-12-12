@@ -289,6 +289,22 @@
   </div>
 </main>
 <script>
+// v2.2: the dashboard refreshes every second. Writing the same HTML or text
+// into an element again still makes the browser rebuild and repaint it, so an
+// unchanged value is skipped (the element's first child must still be the
+// one this code wrote, so changes made in other ways are never missed).
+for (const prop of ['innerHTML', 'textContent']) {
+  const d = Object.getOwnPropertyDescriptor(prop === 'innerHTML' ? Element.prototype : Node.prototype, prop);
+  Object.defineProperty(prop === 'innerHTML' ? Element.prototype : Node.prototype, prop, {
+    configurable: true, enumerable: d.enumerable, get: d.get,
+    set(v) {
+      const key = '__last_' + prop, v2 = String(v ?? '');
+      if (this[key] && this[key].v === v2 && this[key].first === this.firstChild && (this.firstChild || !v2)) return;
+      d.set.call(this, v);
+      this[key] = { v: v2, first: this.firstChild };
+    },
+  });
+}
 const $ = id => document.getElementById(id);
 const fmt = s => { s = Math.floor(s || 0); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return `${h}:${String(m).padStart(2,'0')}:${String(x).padStart(2,'0')}`; };
 const ms = v => v == null ? '–' : (v / 1000).toFixed(1) + 's';
@@ -640,6 +656,9 @@ const FIELDS = [
   ['lite.smallWindowHeight', 'Small window height', 'number'],
   ['lite.blockImagesInAuto', 'Auto: do not load pictures', 'bool'],
   ['lite.minFreeRamMB', 'Keep this much RAM free (MB, 0 = off)', 'number'],
+  ['lite.hideCoveredWindows', 'Smooth: covered windows stop drawing (movie keeps playing)', 'bool'],
+  ['lite.useGpu', 'Smooth: use the graphics card (GPU)', 'bool'],
+  ['lite.exactByteCount', 'Exact MB count (heavier)', 'bool'],
   ['WAF & Safe Limit Finder'],
   ['waf.enabled', 'Watch for WAF blocks', 'bool'],
   ['waf.hosts', 'Only these domains (one per line, empty = all)', 'lines'],
@@ -761,7 +780,7 @@ function renderLite(L) {
   if (!L || liteBusy) return;
   const box = $('mLite');
   box.className = 'litebar' + (L.enabled ? '' : ' off');
-  let html = `<label title="Uses much less RAM per window: lighter Chrome, lower video quality, small window after Play"><input type="checkbox" ${L.enabled ? 'checked' : ''} onchange="liteToggle(this)"> 🪶 Lite mode (for 8 GB PCs)</label>`;
+  let html = `<label title="Uses much less RAM per window: lighter Chrome, lower video quality, small window after Play"><input type="checkbox" ${L.enabled ? 'checked' : ''} onchange="liteToggle(this)"> 🪶 Lite + Smooth mode (for 8 GB PCs)</label>`;
   if (L.enabled) html += `<span>Video speed cap: <b>${L.maxVideoKbps ? L.maxVideoKbps + ' kbps' : 'none'}</b></span>`;
   html += `<span>Free RAM: <b class="${L.freeMB < (L.minFreeRamMB || 0) + 300 ? 'warn' : ''}">${(L.freeMB / 1024).toFixed(1)} GB</b></span>`;
   if (L.perTabMB) html += `<span>≈ <b>${L.perTabMB} MB</b> per window</span><span>About <b>${L.moreTabs}</b> more windows can open</span>`;

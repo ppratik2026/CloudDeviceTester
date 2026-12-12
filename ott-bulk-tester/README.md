@@ -76,7 +76,7 @@ v1.2 mein dono modes ke liye **🚫 WAF Blocked alert** aur Auto Mode mein **�
 ### Naya desktop version banana (developer ke liye)
 1. `ott-bulk-tester/package.json` aur `desktop/package.json` dono mein version badhaiye.
 2. Branch push karte hi GitHub Actions (**Build OTT Tester desktop app**) Windows, Mac aur Linux teeno ke installers banata hai. Actions → run → **Artifacts** se download kijiye.
-3. GitHub Release `vX.Y.Z` banaiye aur yeh files attach kijiye: `OTT-Tester-Setup-X.Y.Z.exe`, dono `.dmg`, `.AppImage`, `.deb`, aur zip users ke liye `ott-bulk-tester-vX.Y.zip`. Desktop app in installers ko, zip version zip ko update ke liye uthata hai.
+3. **Release apne aap banta hai:** build ke baad workflow khud GitHub Release `vX.Y.Z` publish karta hai, jisme saare installers aur `releases/ott-bulk-tester-vX.Y.zip` hote hain. Us version ka Release pehle se ho to kuch nahi badalta. Installed apps isi Release se update hote hain.
 
 ## 🖐 Manual Mode: kaise use karein
 

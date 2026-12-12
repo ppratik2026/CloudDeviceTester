@@ -42,3 +42,47 @@ jobs:
             desktop/dist/*.dmg
             desktop/dist/*.AppImage
             desktop/dist/*.deb
+
+  # Publishes a GitHub Release for the version in desktop/package.json (once per
+  # version), with every installer and the zip. The apps' Update tab and
+  # automatic updates read this Release.
+  release:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read version
+        id: v
+        run: |
+          V=$(node -p "require('./desktop/package.json').version")
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "short=$(echo "$V" | sed -E 's/\.0$//')" >> "$GITHUB_OUTPUT"
+      - name: Skip if this version already has a Release
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.v.outputs.version }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"; echo "Release v${{ steps.v.outputs.version }} already exists"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@v4
+        if: steps.exists.outputs.found == 'false'
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish Release
+        if: steps.exists.outputs.found == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=${{ steps.v.outputs.version }}
+          FILES=$(ls dist/*.exe dist/*.dmg dist/*.AppImage dist/*.deb)
+          ZIP="releases/ott-bulk-tester-v${{ steps.v.outputs.short }}.zip"
+          if [ -f "$ZIP" ]; then FILES="$FILES $ZIP"; else echo "No $ZIP found, the zip version will not update"; fi
+          printf 'OTT Tester v%s\n\n- Windows: OTT-Tester-Setup-%s.exe\n- Mac: .dmg (x64 = Intel, arm64 = M1/M2/M3/M4)\n- Linux: .AppImage or .deb\n- Zip version: ott-bulk-tester-v%s.zip\n\nInstalled apps find this version in the Update tab and install it.\n' "$V" "$V" "${{ steps.v.outputs.short }}" > notes.md
+          gh release create "v$V" $FILES --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "OTT Tester v$V" --notes-file notes.md --latest
